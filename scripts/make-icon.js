@@ -4,7 +4,7 @@ const fs = require('fs');
 const { execSync } = require('child_process');
 
 const SIZE = 1024;
-const LOGO_PATH = path.join(__dirname, '../src/renderer/assets/logo.png');
+const LOGO_PATH = path.join(__dirname, '../src/renderer/assets/icon-mark.svg');
 const OUT_DIR = path.join(__dirname, '../build');
 const ICON_PNG = path.join(OUT_DIR, 'icon.png');
 const ICONSET_DIR = path.join(OUT_DIR, 'icon.iconset');
@@ -13,17 +13,18 @@ const ICNS_PATH = path.join(OUT_DIR, 'icon.icns');
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
 async function main() {
-  // Scale logo to fit with padding, invert to white on dark square
-  const padding = Math.round(SIZE * 0.18);
-  const targetW = SIZE - padding * 2;
-  const targetH = Math.round(targetW * (288 / 1756));
+  // Scale mark to fit with padding, invert to white on dark square
+  const padding = Math.round(SIZE * 0.22);
+  const target = SIZE - padding * 2;
+  const MARK_W = 87;
+  const MARK_H = 84;
+  const targetW = MARK_W >= MARK_H ? target : Math.round(target * (MARK_W / MARK_H));
+  const targetH = MARK_H >= MARK_W ? target : Math.round(target * (MARK_H / MARK_W));
 
-  const logo = await sharp(LOGO_PATH)
-    .resize(targetW, targetH, { fit: 'contain' })
+  const logo = await sharp(LOGO_PATH, { density: 1024 })
+    .resize(targetW, targetH)
     .negate({ alpha: false })
     .toBuffer();
-
-  const top = Math.round((SIZE - targetH) / 2);
 
   await sharp({
     create: {
@@ -33,7 +34,7 @@ async function main() {
       background: { r: 10, g: 10, b: 10, alpha: 1 },
     },
   })
-    .composite([{ input: logo, top, left: padding }])
+    .composite([{ input: logo, top: Math.round((SIZE - targetH) / 2), left: Math.round((SIZE - targetW) / 2) }])
     .png()
     .toFile(ICON_PNG);
 

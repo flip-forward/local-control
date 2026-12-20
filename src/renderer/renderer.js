@@ -19,6 +19,24 @@ const intervalInput  = document.getElementById('interval-input');
 const sendBtn        = document.getElementById('send-btn');
 const sendFeedback   = document.getElementById('send-feedback');
 
+const sendModeTabText     = document.getElementById('send-mode-tab-text');
+const sendModeTabPlaylist = document.getElementById('send-mode-tab-playlist');
+const textModeEl          = document.getElementById('text-mode');
+const playlistModeEl      = document.getElementById('playlist-mode');
+
+const playlistWordInput     = document.getElementById('playlist-word-input');
+const playlistDurationInput = document.getElementById('playlist-duration-input');
+const playlistAddBtn        = document.getElementById('playlist-add-btn');
+const playlistItemsEl       = document.getElementById('playlist-items');
+const playlistEmptyEl       = document.getElementById('playlist-empty');
+const playlistShuffleBtn    = document.getElementById('playlist-shuffle-btn');
+const playlistClearBtn      = document.getElementById('playlist-clear-btn');
+const playlistSyncCheckbox  = document.getElementById('playlist-sync-checkbox');
+const playlistSendBtn       = document.getElementById('playlist-send-btn');
+const playlistFeedback      = document.getElementById('playlist-feedback');
+
+let playlistItems = [];
+
 const moduleSelect        = document.getElementById('module-select');
 const displaycharGrid     = document.getElementById('displaychar-grid');
 const displaycharFeedback = document.getElementById('displaychar-feedback');
@@ -147,8 +165,16 @@ function renderList() {
       const el = document.createElement('div');
       el.className = 'display-item' + (display.id === selectedId ? ' selected' : '');
       el.dataset.id = display.id;
-      el.innerHTML = `<div class="display-name">${display.name}</div>
-                      <div class="display-host">${display.host}:${display.port}</div>
+      // name/host can come from mDNS TXT records, which anyone on the LAN can advertise
+      const strip = (v) => String(v).replace(/[<>&"']/g, '');
+      const hints = [];
+      if (display.ver) hints.push(`v${strip(display.ver)}`);
+      else if (display.fw) hints.push(`fw ${strip(display.fw)}`);
+      if (display.setup) hints.push('setup mode');
+      else if (display.disc === 'cloud') hints.push('cloud discoverable');
+      el.innerHTML = `<div class="display-name">${strip(display.name)}</div>
+                      <div class="display-host">${strip(display.host)}:${strip(display.port)}</div>
+                      ${hints.length ? `<div class="display-host">${hints.join(' · ')}</div>` : ''}
                       ${display.manual ? '<button class="remove-btn" title="Remove">×</button>' : ''}`;
       el.addEventListener('click', () => selectDisplay(display.id));
       if (display.manual) {
@@ -201,7 +227,7 @@ function setFeedback(el, result, successMsg = 'Done.') {
 }
 
 function clearFeedback() {
-  [sendFeedback, displaycharFeedback, homingFeedback, homingConfirmFeedback, firmwareFeedback, deviceLogFeedback].forEach((el) => {
+  [sendFeedback, playlistFeedback, displaycharFeedback, homingFeedback, homingConfirmFeedback, firmwareFeedback, deviceLogFeedback, debugFeedback].forEach((el) => {
     el.textContent = '';
     el.className = 'feedback';
   });
@@ -235,7 +261,8 @@ sendBtn.addEventListener('click', async () => {
   if (!text) return;
 
   const interval = intervalInput.value.trim();
-  const command = interval ? `@:SHOWPERIODIC:${text}:${interval}` : null;
+  // Firmware format: SHOWPERIODIC:<intervalMs>:<message> (input is in seconds)
+  const command = interval ? `@:SHOWPERIODIC:${Math.round(Number(interval) * 1000)}:${text}` : null;
 
   sendBtn.disabled = true;
   const result = command
@@ -248,6 +275,111 @@ sendBtn.addEventListener('click', async () => {
 textInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') sendBtn.click();
 });
+
+// ── Send mode tabs (text / playlist) ────────────────────────────
+
+sendModeTabText.addEventListener('click', () => setSendMode('text'));
+sendModeTabPlaylist.addEventListener('click', () => setSendMode('playlist'));
+
+function setSendMode(mode) {
+  const isPlaylist = mode === 'playlist';
+  sendModeTabText.classList.toggle('active', !isPlaylist);
+  sendModeTabPlaylist.classList.toggle('active', isPlaylist);
+  textModeEl.style.display = isPlaylist ? 'none' : '';
+  playlistModeEl.style.display = isPlaylist ? '' : 'none';
+}
+
+// ── Playlist builder ─────────────────────────────────────────────
+
+function renderPlaylistItems() {
+  playlistItemsEl.innerHTML = '';
+  playlistEmptyEl.style.display = playlistItems.length ? 'none' : '';
+
+  playlistItems.forEach((item, i) => {
+    const el = document.createElement('div');
+    el.className = 'playlist-item';
+    el.innerHTML = `
+      <span class="playlist-item-index">${i + 1}</span>
+      <span class="playlist-item-word"></span>
+      <span class="playlist-item-duration">${item.duration}s</span>
+      <div class="playlist-item-controls">
+        <button class="move-up" title="Move up" ${i === 0 ? 'disabled' : ''}>&#8593;</button>
+        <button class="move-down" title="Move down" ${i === playlistItems.length - 1 ? 'disabled' : ''}>&#8595;</button>
+        <button class="remove" title="Remove">×</button>
+      </div>
+    `;
+    el.querySelector('.playlist-item-word').textContent = item.word;
+    el.querySelector('.move-up').addEventListener('click', () => movePlaylistItem(i, -1));
+    el.querySelector('.move-down').addEventListener('click', () => movePlaylistItem(i, 1));
+    el.querySelector('.remove').addEventListener('click', () => removePlaylistItem(i));
+    playlistItemsEl.appendChild(el);
+  });
+}
+
+function movePlaylistItem(index, delta) {
+  const target = index + delta;
+  if (target < 0 || target >= playlistItems.length) return;
+  [playlistItems[index], playlistItems[target]] = [playlistItems[target], playlistItems[index]];
+  renderPlaylistItems();
+}
+
+function removePlaylistItem(index) {
+  playlistItems.splice(index, 1);
+  renderPlaylistItems();
+}
+
+function shufflePlaylistItems() {
+  for (let i = playlistItems.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [playlistItems[i], playlistItems[j]] = [playlistItems[j], playlistItems[i]];
+  }
+  renderPlaylistItems();
+}
+
+playlistAddBtn.addEventListener('click', addPlaylistItem);
+playlistWordInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') addPlaylistItem(); });
+
+function addPlaylistItem() {
+  const word = playlistWordInput.value.trim();
+  if (!word) return;
+  if (word.includes('%') || word.includes('|')) {
+    setFeedback(playlistFeedback, { ok: false, error: 'Frame text can\'t contain "%" or "|".' });
+    return;
+  }
+  const duration = Math.max(1, parseInt(playlistDurationInput.value, 10) || 5);
+  playlistItems.push({ word, duration });
+  renderPlaylistItems();
+  playlistWordInput.value = '';
+  playlistWordInput.focus();
+  playlistFeedback.textContent = '';
+  playlistFeedback.className = 'feedback';
+}
+
+playlistShuffleBtn.addEventListener('click', shufflePlaylistItems);
+
+playlistClearBtn.addEventListener('click', () => {
+  playlistItems = [];
+  renderPlaylistItems();
+});
+
+playlistSendBtn.addEventListener('click', async () => {
+  if (!selectedId) return;
+  if (!playlistItems.length) {
+    setFeedback(playlistFeedback, { ok: false, error: 'Add at least one frame.' });
+    return;
+  }
+
+  const body = playlistItems.map((item) => `${item.word}%${item.duration}`).join('%');
+  const sync = playlistSyncCheckbox.checked ? `|${Math.floor(Date.now() / 1000)}` : '';
+  const command = `@:PLAYLIST:${body}${sync}`;
+
+  playlistSendBtn.disabled = true;
+  const result = await window.splitflap.sendRaw(selectedId, command);
+  playlistSendBtn.disabled = false;
+  setFeedback(playlistFeedback, result, 'Sent.');
+});
+
+renderPlaylistItems();
 
 // ── Actions (reboot / blink) ──────────────────────────────────
 
@@ -264,6 +396,29 @@ document.getElementById('blink-btn').addEventListener('click', async () => {
   const result = await window.splitflap.sendCommand(selectedId, moduleSelect.value, 'BLINK', '');
   setFeedback(actionsFeedback, result, 'Blinking.');
 });
+
+document.getElementById('reset-btn').addEventListener('click', async () => {
+  if (!selectedId) return;
+  if (!confirm('This will wipe the EEPROM config on this module and restart it. Continue?')) return;
+  const result = await window.splitflap.sendCommand(selectedId, moduleSelect.value, 'RESET', '');
+  setFeedback(actionsFeedback, result, 'Resetting…');
+});
+
+// ── Debug logging ─────────────────────────────────────────────
+
+const debugFeedback = document.getElementById('debug-feedback');
+
+async function setDebugMode(on) {
+  if (!selectedId) return;
+  const target = moduleSelect.value === '@' ? 'all modules' : `module ${moduleSelect.value}`;
+  const result = await window.splitflap.sendCommand(selectedId, moduleSelect.value, 'DEBUGMODE', on ? '1' : '0');
+  setFeedback(debugFeedback, result,
+    on ? `Debug logging on for ${target}. Reproduce the problem, then fetch the device log.`
+       : `Debug logging off for ${target}.`);
+}
+
+document.getElementById('debug-on-btn').addEventListener('click', () => setDebugMode(true));
+document.getElementById('debug-off-btn').addEventListener('click', () => setDebugMode(false));
 
 // ── Display character ─────────────────────────────────────────
 
@@ -358,15 +513,14 @@ function restoreFirmwareState(id) {
     firmwareForm.style.display = '';
     firmwareProgress.style.display = 'none';
   }
-  firmwareUpdateBtn.disabled = !firmwareFilePath || !firmwareSsid.value.trim();
+  loadFirmwareReleases(id);
+  refreshFirmwareBtn();
 }
 
 const firmwareDropzone   = document.getElementById('firmware-dropzone');
 const firmwareFileInfo   = document.getElementById('firmware-file-info');
 const firmwareFileName   = document.getElementById('firmware-file-name');
 const firmwareClearBtn   = document.getElementById('firmware-clear-btn');
-const firmwareSsid       = document.getElementById('firmware-ssid');
-const firmwarePassword   = document.getElementById('firmware-password');
 const firmwareUpdateBtn  = document.getElementById('firmware-update-btn');
 const firmwareForm       = document.getElementById('firmware-form');
 const firmwareProgress   = document.getElementById('firmware-progress');
@@ -374,6 +528,16 @@ const firmwareProgressLabel = document.getElementById('firmware-progress-label')
 const firmwareModuleGrid = document.getElementById('firmware-module-grid');
 const firmwareCancelBtn  = document.getElementById('firmware-cancel-btn');
 const firmwareFeedback   = document.getElementById('firmware-feedback');
+const firmwareCurrentEl  = document.getElementById('firmware-current');
+const firmwareReleaseList = document.getElementById('firmware-release-list');
+const firmwareReleaseError = document.getElementById('firmware-release-error');
+const firmwareFlavorConfirm = document.getElementById('firmware-flavor-confirm');
+const firmwareFlavorCheckbox = document.getElementById('firmware-flavor-checkbox');
+const firmwareFlavorConfirmName = document.getElementById('firmware-flavor-confirm-name');
+const firmwareOverrideToggle = document.getElementById('firmware-override-toggle');
+const firmwareOverride   = document.getElementById('firmware-override');
+const firmwareSsid       = document.getElementById('firmware-ssid');
+const firmwarePassword   = document.getElementById('firmware-password');
 const firmwarePasswordToggle = document.getElementById('firmware-password-toggle');
 const firmwareTabFile    = document.getElementById('firmware-tab-file');
 const firmwareTabUrl     = document.getElementById('firmware-tab-url');
@@ -402,10 +566,110 @@ async function initFirmwareServerInfo() {
 
 initFirmwareServerInfo();
 
-let firmwareMode = 'file'; // 'file' | 'url'
+let firmwareMode = 'release'; // 'release' | 'file' | 'url'
+let firmwareOverrideMode = 'file'; // which override tab is active
+let firmwareReleases = [];
+let firmwareCurrent = { version: null, flavor: null };
+let firmwareSelectedRelease = null;
+let firmwareReleasesFor = null;
+
+function setFirmwareMode(mode) {
+  firmwareMode = mode;
+  firmwareOverride.style.display = mode === 'release' ? 'none' : '';
+  document.getElementById('firmware-release-section').style.display = mode === 'release' ? '' : 'none';
+  firmwareOverrideToggle.textContent = mode === 'release' ? 'Use a local .bin file instead' : 'Back to official releases';
+  refreshFirmwareBtn();
+}
+
+firmwareOverrideToggle.addEventListener('click', () => {
+  setFirmwareMode(firmwareMode === 'release' ? firmwareOverrideMode : 'release');
+});
+
+async function loadFirmwareReleases(id, force = false) {
+  if (!id) return;
+  firmwareReleasesFor = id;
+  firmwareSelectedRelease = null;
+  firmwareCurrentEl.textContent = 'Checking for firmware releases…';
+  firmwareReleaseList.textContent = '';
+  firmwareReleaseError.style.display = 'none';
+  refreshFirmwareBtn();
+  const result = await window.splitflap.getFirmwareReleases(id, force);
+  if (firmwareReleasesFor !== id || selectedId !== id) return; // selection moved on
+  firmwareCurrent = result.current ?? { version: null, flavor: null };
+  firmwareReleases = result.ok ? result.releases : [];
+  renderFirmwareReleases(result.ok ? null : result.error);
+}
+
+function renderFirmwareReleases(error) {
+  const { version, flavor } = firmwareCurrent;
+  firmwareCurrentEl.textContent = '';
+  const strong = document.createElement('strong');
+  strong.textContent = version ? `v${version}` : 'unknown (older firmware)';
+  firmwareCurrentEl.append('Installed: ', strong, flavor ? ` · ${flavor}` : '');
+
+  firmwareReleaseList.textContent = '';
+  firmwareFlavorConfirm.style.display = !flavor && firmwareReleases.length ? '' : 'none';
+  firmwareFlavorCheckbox.checked = false;
+  firmwareReleaseError.style.display = error ? '' : 'none';
+  firmwareReleaseError.textContent = error ?? '';
+
+  if (!error && !firmwareReleases.length) {
+    const p = document.createElement('p');
+    p.className = 'firmware-release-meta';
+    p.textContent = flavor ? `No releases published for ${flavor}.` : 'No releases published.';
+    firmwareReleaseList.appendChild(p);
+  }
+
+  for (const rel of firmwareReleases) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'firmware-release';
+    const head = document.createElement('div');
+    head.className = 'firmware-release-head';
+    const v = document.createElement('span');
+    v.className = 'firmware-release-version';
+    v.textContent = `v${rel.version}`;
+    head.appendChild(v);
+    if (!flavor) {
+      const f = document.createElement('span');
+      f.className = 'firmware-release-meta';
+      f.textContent = rel.flavor;
+      head.appendChild(f);
+    }
+    if (rel.date) {
+      const d = document.createElement('span');
+      d.className = 'firmware-release-meta';
+      d.textContent = rel.date;
+      head.appendChild(d);
+    }
+    if (rel.tag) {
+      const t = document.createElement('span');
+      t.className = `firmware-release-tag ${rel.tag}`;
+      t.textContent = rel.tag;
+      head.appendChild(t);
+    }
+    btn.appendChild(head);
+    if (rel.notes) {
+      const n = document.createElement('div');
+      n.className = 'firmware-release-notes';
+      n.textContent = rel.notes;
+      btn.appendChild(n);
+    }
+    btn.addEventListener('click', () => {
+      firmwareSelectedRelease = rel;
+      firmwareReleaseList.querySelectorAll('.firmware-release').forEach((el) => el.classList.toggle('selected', el === btn));
+      firmwareFlavorConfirmName.textContent = `${rel.flavor}`;
+      refreshFirmwareBtn();
+    });
+    firmwareReleaseList.appendChild(btn);
+  }
+  refreshFirmwareBtn();
+}
+
+firmwareFlavorCheckbox.addEventListener('change', refreshFirmwareBtn);
 
 firmwareTabFile.addEventListener('click', () => {
-  firmwareMode = 'file';
+  firmwareMode = firmwareOverrideMode = 'file';
   firmwareTabFile.classList.add('active');
   firmwareTabUrl.classList.remove('active');
   firmwareDropzone.style.display = firmwareFilePath ? 'none' : '';
@@ -415,7 +679,7 @@ firmwareTabFile.addEventListener('click', () => {
 });
 
 firmwareTabUrl.addEventListener('click', () => {
-  firmwareMode = 'url';
+  firmwareMode = firmwareOverrideMode = 'url';
   firmwareTabUrl.classList.add('active');
   firmwareTabFile.classList.remove('active');
   firmwareDropzone.style.display = 'none';
@@ -425,6 +689,8 @@ firmwareTabUrl.addEventListener('click', () => {
   refreshFirmwareBtn();
 });
 
+// WiFi credentials: always sent with the update (every module on any firmware needs them
+// in the command; displays before 1.0.0 cannot fill them in). Shared with the device log.
 firmwarePasswordToggle.addEventListener('click', () => {
   const isPassword = firmwarePassword.type === 'password';
   firmwarePassword.type = isPassword ? 'text' : 'password';
@@ -432,7 +698,6 @@ firmwarePasswordToggle.addEventListener('click', () => {
   firmwarePasswordToggle.setAttribute('aria-label', isPassword ? 'Hide password' : 'Show password');
 });
 
-// Restore saved credentials
 firmwareSsid.value = localStorage.getItem('firmware.ssid') ?? '';
 firmwarePassword.value = localStorage.getItem('firmware.password') ?? '';
 
@@ -482,10 +747,15 @@ firmwareClearBtn.addEventListener('click', () => {
 });
 
 function refreshFirmwareBtn() {
-  if (firmwareMode === 'url') {
-    firmwareUpdateBtn.disabled = !firmwareUrlInput.value.trim() || !firmwareSsid.value.trim();
+  if (!firmwareSsid.value.trim()) {
+    firmwareUpdateBtn.disabled = true;
+  } else if (firmwareMode === 'url') {
+    firmwareUpdateBtn.disabled = !firmwareUrlInput.value.trim();
+  } else if (firmwareMode === 'file') {
+    firmwareUpdateBtn.disabled = !firmwareFilePath;
   } else {
-    firmwareUpdateBtn.disabled = !firmwareFilePath || !firmwareSsid.value.trim();
+    firmwareUpdateBtn.disabled = !firmwareSelectedRelease
+      || (!firmwareCurrent.flavor && !firmwareFlavorCheckbox.checked);
   }
 }
 
@@ -493,12 +763,19 @@ refreshFirmwareBtn();
 
 firmwareUpdateBtn.addEventListener('click', async () => {
   if (!selectedId) return;
-
   const ssid = firmwareSsid.value.trim();
   const password = firmwarePassword.value;
+
   const modules = moduleSelect.value === '@'
     ? Array.from({ length: MODULE_COUNT }, (_, i) => i)
     : [parseInt(moduleSelect.value, 10)];
+
+  if (firmwareMode === 'release') {
+    const rel = firmwareSelectedRelease;
+    if (!rel) return;
+    if (rel.tag === 'older' && !confirm(`Downgrade from v${firmwareCurrent.version} to v${rel.version}?`)) return;
+    if (rel.tag === 'installed' && !confirm(`v${rel.version} is already installed. Reinstall it?`)) return;
+  }
 
   firmwareUpdateBtn.disabled = true;
   firmwareFeedback.textContent = '';
@@ -515,13 +792,30 @@ firmwareUpdateBtn.addEventListener('click', async () => {
     } else {
       setFeedback(firmwareFeedback, result);
     }
-    firmwareUpdateBtn.disabled = !url || !ssid;
+    refreshFirmwareBtn();
     return;
   }
 
-  if (!firmwareFilePath) { firmwareUpdateBtn.disabled = false; return; }
+  if (firmwareMode === 'file' && !firmwareFilePath) { firmwareUpdateBtn.disabled = false; return; }
 
-  await window.splitflap.startFirmwareServer(firmwareFilePath);
+  if (firmwareMode === 'release') {
+    const rel = firmwareSelectedRelease;
+    firmwareFeedback.textContent = `Downloading v${rel.version}…`;
+    const prep = await window.splitflap.prepareFirmwareRelease(rel.version, rel.flavor);
+    firmwareFeedback.textContent = '';
+    if (!prep.ok) {
+      setFeedback(firmwareFeedback, prep);
+      firmwareUpdateBtn.disabled = false;
+      return;
+    }
+  } else {
+    const started = await window.splitflap.startFirmwareServer(firmwareFilePath);
+    if (started && started.ok === false) {
+      setFeedback(firmwareFeedback, started);
+      firmwareUpdateBtn.disabled = false;
+      return;
+    }
+  }
 
   if (!firmwareServerInfo) {
     setFeedback(firmwareFeedback, { ok: false, error: 'Server not ready' });
@@ -730,6 +1024,7 @@ const deviceLogFeedback    = document.getElementById('device-log-feedback');
 const fetchLogBtn          = document.getElementById('fetch-log-btn');
 const deviceLogFinishBtn   = document.getElementById('device-log-finish-btn');
 const deviceLogRefetchBtn  = document.getElementById('device-log-refetch-btn');
+const deviceLogSaveBtn     = document.getElementById('device-log-save-btn');
 const deviceLogSsid        = document.getElementById('device-log-ssid');
 const deviceLogPassword    = document.getElementById('device-log-password');
 const deviceLogPwdToggle   = document.getElementById('device-log-pwd-toggle');
@@ -746,6 +1041,15 @@ const EVENT_BADGE_LABELS = {
   0x0A: 'BAD CMD',
   0x0B: 'WIFI FAIL',
   0x0C: 'NO UPDATE',
+  0x10: 'DEBUG MODE',
+  0x11: 'CONFIG',
+  0x12: 'ALPHABET',
+  0x13: 'HALL',
+  0x14: 'MOVE',
+  0x15: 'CHAR',
+  0x16: 'DEBUG LIMIT',
+  0x17: 'HOMING FAIL',
+  0x18: 'HOMING DETAIL',
 };
 
 function eventBadgeClass(event) {
@@ -755,7 +1059,8 @@ function eventBadgeClass(event) {
   if (event === 0x05) return 'evt-homing';
   if (event === 0x07) return 'evt-rotation';
   if ([0x02, 0x03, 0x0C].includes(event)) return 'evt-ota';
-  if ([0x04, 0x0A, 0x0B].includes(event)) return 'evt-error';
+  if ([0x04, 0x0A, 0x0B, 0x17].includes(event)) return 'evt-error';
+  if (event >= 0x10 && event <= 0x18) return 'evt-debug';
   return 'evt-unknown';
 }
 
@@ -767,6 +1072,15 @@ function eventDetail(entry) {
     case 0x07: return `${entry.value} lifetime rotations`;
     case 0x0A: return entry.str ? `cmd: ${entry.str}` : '';
     case 0x0B: return `wl_status: ${entry.value}`;
+    case 0x05: return `saved fo ${entry.value}  ${entry.str}`.trim();
+    case 0x10: return entry.str || (entry.value ? 'on' : 'off');
+    case 0x11: return `fo ${entry.value}  ${entry.str}`.trim();
+    case 0x16: return entry.str || `${entry.value}`;
+    case 0x17: return `${entry.value} samples, nothing saved  ${entry.str}`.trim();
+    case 0x12: return entry.str ? `"${entry.str}"` : '';
+    case 0x13: return `at ${entry.value}  ${entry.str}`.trim();
+    case 0x14: return `${entry.value} steps  ${entry.str}`.trim();
+    case 0x15: return `target ${entry.value}  ${entry.str}`.trim();
     default:   return entry.str || '';
   }
 }
@@ -777,17 +1091,22 @@ function formatDeviceLogTime(ts) {
   return d.toLocaleString('en-GB', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 }
 
+function escapeHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
 function buildDeviceLogEntryEl(entry) {
   const el = document.createElement('div');
   el.className = 'device-log-entry';
   const label = EVENT_BADGE_LABELS[entry.event] ?? entry.name;
   const badgeClass = eventBadgeClass(entry.event);
-  const detail = eventDetail(entry);
+  // Device strings can contain any alphabet character, including < and &: escape them.
+  const detail = escapeHtml(eventDetail(entry));
   el.innerHTML =
-    `<span class="evt-badge ${badgeClass}">${label}</span>` +
+    `<span class="evt-badge ${badgeClass}">${escapeHtml(label)}</span>` +
     `<span class="device-log-num">#${entry.eventNumber}</span>` +
     `<span class="device-log-time">${formatDeviceLogTime(entry.timestamp)}</span>` +
-    `<span class="device-log-detail" title="${detail.replace(/"/g, '&quot;')}">${detail}</span>`;
+    `<span class="device-log-detail" title="${detail}">${detail}</span>`;
   return el;
 }
 
@@ -891,7 +1210,6 @@ function restoreDeviceLogState(id) {
   deviceLogFeedback.className = 'feedback';
 }
 
-// Pre-fill from the same localStorage keys as the firmware card
 deviceLogSsid.value     = localStorage.getItem('firmware.ssid') ?? '';
 deviceLogPassword.value = localStorage.getItem('firmware.password') ?? '';
 
@@ -909,7 +1227,6 @@ fetchLogBtn.addEventListener('click', async () => {
   const ssid = deviceLogSsid.value.trim();
   if (!ssid) { setFeedback(deviceLogFeedback, { ok: false, error: 'WiFi SSID is required.' }); return; }
   const password = deviceLogPassword.value;
-
   const modules = moduleSelect.value === '@'
     ? Array.from({ length: MODULE_COUNT }, (_, i) => i)
     : [parseInt(moduleSelect.value, 10)];
@@ -944,6 +1261,34 @@ deviceLogFinishBtn.addEventListener('click', () => {
   } else {
     showDeviceLogForm();
   }
+});
+
+// One line per entry, oldest first: the same text format as the display's own web page
+// (Setup → Debug logging → Download log) and SplitFlapNema/tools/decode_log.py.
+function deviceLogText(entries) {
+  const pad = (s, n, left) => { s = String(s); while (s.length < n) s = left ? ' ' + s : s + ' '; return s; };
+  return entries.map((e) => {
+    const when = e.timestamp
+      ? new Date(e.timestamp * 1000).toISOString().replace('T', ' ').slice(0, 19) + ' UTC'
+      : 'no time';
+    const name = /^0x/.test(e.name) ? '0x' + e.name.slice(2).toUpperCase() : e.name.replace(/^EVT_/, '');
+    return `#${pad(e.eventNumber, 5, true)}  ${pad(when, 24)}  ${pad(name, 16)}  value=${pad(e.value, 6)}  ${e.str}`;
+  }).join('\n') + (entries.length ? '\n' : '');
+}
+
+deviceLogSaveBtn.addEventListener('click', () => {
+  const id = selectedId ?? deviceLogFetchingId;
+  const entries = deviceLogs.get(id)?.get(deviceLogActiveModule);
+  if (!entries) return;
+  const display = displays.get(id);
+  const name = (display?.name ?? id ?? 'display').replace(/[^A-Za-z0-9._-]+/g, '-');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([deviceLogText(entries)], { type: 'text/plain' }));
+  a.download = `log-${name}-module${deviceLogActiveModule}.txt`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 });
 
 deviceLogRefetchBtn.addEventListener('click', () => {

@@ -229,9 +229,72 @@
       cursor: pointer;
     }
     .btn-ghost:hover { border-color: var(--flip-gray-200); color: var(--flip-foreground); }
+    .btn-danger {
+      background: transparent;
+      border: 1px solid var(--flip-danger);
+      color: var(--flip-danger);
+      padding: 0.5rem 1rem;
+      font-family: inherit;
+      font-size: 0.875rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .btn-danger:hover { background: var(--flip-danger); color: #fff; }
+    .btn-danger:disabled { opacity: 0.3; cursor: not-allowed; }
+
+    /* ── Send mode tabs ── */
+    .send-mode-tabs { display: flex; gap: 0; margin-bottom: 0.875rem; width: fit-content; }
+    .send-mode-tab {
+      background: var(--flip-gray-700);
+      border: 1px solid var(--flip-gray-500);
+      color: var(--flip-muted);
+      font-family: inherit;
+      font-size: 0.75rem;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      padding: 0.4rem 0.9rem;
+      cursor: pointer;
+    }
+    .send-mode-tab + .send-mode-tab { border-left: none; }
+    .send-mode-tab.active { background: var(--flip-gray-600); color: var(--flip-foreground); border-color: var(--flip-gray-300); }
+    .send-mode-tab:hover:not(.active) { color: var(--flip-foreground); }
 
     /* ── Send row ── */
     #send-row { display: flex; gap: 0.625rem; align-items: center; flex-wrap: wrap; }
+
+    /* ── Playlist builder ── */
+    #playlist-add-row { display: flex; gap: 0.625rem; align-items: center; flex-wrap: wrap; margin-bottom: 0.875rem; }
+    #playlist-word-input { flex: 1; max-width: 400px; font-size: 1rem; font-weight: 300; letter-spacing: 0.08em; padding: 0.5rem 0.75rem; }
+    #playlist-duration-input { width: 100px; }
+    #playlist-items { display: flex; flex-direction: column; gap: 4px; margin-bottom: 0.5rem; }
+    #playlist-empty { display: none; font-size: 0.8rem; color: var(--flip-muted); margin-bottom: 0.5rem; }
+    .playlist-item {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.5rem 0.75rem;
+      background: var(--flip-gray-700);
+      border: 1px solid var(--flip-gray-600);
+    }
+    .playlist-item-index { font-size: 0.75rem; color: var(--flip-muted); width: 1.25rem; }
+    .playlist-item-word { font-family: monospace; font-size: 0.9rem; letter-spacing: 0.06em; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .playlist-item-duration { font-size: 0.8rem; color: var(--flip-muted); white-space: nowrap; }
+    .playlist-item-controls { display: flex; gap: 2px; }
+    .playlist-item-controls button {
+      background: none;
+      border: none;
+      color: var(--flip-muted);
+      cursor: pointer;
+      font-size: 0.9rem;
+      padding: 0 4px;
+      line-height: 1;
+    }
+    .playlist-item-controls button:hover { color: var(--flip-foreground); }
+    .playlist-item-controls button:disabled { opacity: 0.25; cursor: not-allowed; }
+    .playlist-item-controls button.remove:hover { color: var(--flip-danger); }
+    #playlist-actions { display: flex; align-items: center; gap: 0.625rem; flex-wrap: wrap; margin-top: 0.5rem; }
+    .playlist-sync-label { font-size: 0.8rem; color: var(--flip-muted); display: flex; align-items: center; gap: 0.375rem; cursor: pointer; }
     #text-input { flex: 1; max-width: 400px; font-size: 1rem; font-weight: 300; letter-spacing: 0.08em; padding: 0.5rem 0.75rem; }
     #interval-input { width: 90px; }
     .speed-label { font-size: 0.875rem; color: var(--flip-muted); white-space: nowrap; }
@@ -336,6 +399,26 @@
     }
     #firmware-file-info button:hover { color: var(--flip-foreground); }
 
+    #firmware-current { font-size: 0.875rem; color: var(--flip-muted); margin-bottom: 0.625rem; }
+    #firmware-current strong { color: var(--flip-foreground); font-weight: 500; }
+    #firmware-release-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 0.75rem; max-height: 260px; overflow-y: auto; }
+    .firmware-release {
+      display: flex; flex-direction: column; gap: 0.25rem; text-align: left;
+      background: var(--flip-gray-700); border: 1px solid var(--flip-gray-500);
+      color: var(--flip-foreground); font-family: inherit; font-size: 0.875rem;
+      padding: 0.5rem 0.75rem; cursor: pointer;
+    }
+    .firmware-release:hover { border-color: var(--flip-gray-300); }
+    .firmware-release.selected { background: var(--flip-gray-600); border-color: var(--flip-accent); }
+    .firmware-release-head { display: flex; align-items: baseline; gap: 0.625rem; }
+    .firmware-release-version { font-weight: 500; }
+    .firmware-release-meta { font-size: 0.75rem; color: var(--flip-muted); }
+    .firmware-release-tag { font-size: 0.7rem; font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em; color: var(--flip-muted); }
+    .firmware-release-tag.installed { color: var(--flip-success); }
+    .firmware-release-tag.newer { color: var(--flip-accent); }
+    .firmware-release-notes { font-size: 0.75rem; color: var(--flip-muted); white-space: pre-wrap; }
+    #firmware-release-error { font-size: 0.8rem; color: var(--flip-danger); margin-bottom: 0.75rem; }
+    #firmware-flavor-confirm { display: flex; gap: 0.5rem; align-items: flex-start; font-size: 0.8rem; color: var(--flip-muted); margin-bottom: 0.75rem; cursor: pointer; }
     .firmware-fields { display: flex; gap: 0.75rem; margin-bottom: 0.875rem; }
     .firmware-field { display: flex; flex-direction: column; gap: 0.25rem; flex: 1; }
     .firmware-field label { font-size: 0.75rem; font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em; color: var(--flip-muted); }
@@ -344,6 +427,11 @@
     .password-wrapper input { width: 100%; padding-right: 2rem; }
     .password-toggle { position: absolute; right: 0.5rem; background: none; border: none; cursor: pointer; color: var(--flip-muted); padding: 0; line-height: 1; font-size: 1rem; }
     .password-toggle:hover { color: var(--flip-foreground); }
+    .firmware-override-toggle {
+      display: block; background: none; border: none; padding: 0; margin-bottom: 0.875rem;
+      font-family: inherit; font-size: 0.75rem; color: var(--flip-muted); cursor: pointer; text-decoration: underline;
+    }
+    .firmware-override-toggle:hover { color: var(--flip-foreground); }
 
     #firmware-progress { display: none; flex-direction: column; gap: 0.75rem; }
     #firmware-progress-label { font-size: 0.875rem; color: var(--flip-muted); }
@@ -520,6 +608,7 @@
     .evt-wifi-ok    { color: var(--flip-success); }
     .evt-wifi-drop  { color: var(--flip-warning); }
     .evt-unknown    { color: var(--flip-muted); }
+    .evt-debug      { color: var(--flip-gray-300); }
     .device-log-num    { color: var(--flip-gray-400); }
     .device-log-time   { color: var(--flip-gray-300); white-space: nowrap; }
     .device-log-detail { color: var(--flip-gray-100); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -631,23 +720,48 @@
 
         <!-- Top row: send + speed -->
         <div>
-          <div id="send-row">
-            <input id="text-input" type="text" maxlength="64" placeholder="HELLO" autocomplete="off" />
-            <button class="btn" id="send-btn">Send</button>
-            <input id="interval-input" type="number" min="1" placeholder="interval s" />
-            <span class="speed-label">Speed</span>
-            <select id="speed-select">
-              <option value="">—</option>
-              <option value="5">5</option>
-              <option value="10">10</option>
-              <option value="15">15</option>
-              <option value="20">20</option>
-              <option value="30">30</option>
-              <option value="60">60</option>
-            </select>
+          <div class="send-mode-tabs">
+            <button class="send-mode-tab active" id="send-mode-tab-text">Text</button>
+            <button class="send-mode-tab" id="send-mode-tab-playlist">Playlist</button>
           </div>
-          <p class="input-hint"><code>%S</code> seconds &nbsp; <code>%m</code> minutes &nbsp; <code>%H</code> hours</p>
-          <div class="feedback" id="send-feedback"></div>
+
+          <div id="text-mode">
+            <div id="send-row">
+              <input id="text-input" type="text" maxlength="64" placeholder="HELLO" autocomplete="off" />
+              <button class="btn" id="send-btn">Send</button>
+              <input id="interval-input" type="number" min="1" placeholder="interval s" />
+              <span class="speed-label">Speed</span>
+              <select id="speed-select">
+                <option value="">—</option>
+                <option value="5">5</option>
+                <option value="10">10</option>
+                <option value="15">15</option>
+                <option value="20">20</option>
+                <option value="30">30</option>
+                <option value="60">60</option>
+              </select>
+            </div>
+            <p class="input-hint"><code>%S</code> seconds &nbsp; <code>%m</code> minutes &nbsp; <code>%H</code> hours</p>
+            <div class="feedback" id="send-feedback"></div>
+          </div>
+
+          <div id="playlist-mode" style="display:none">
+            <div id="playlist-add-row">
+              <input id="playlist-word-input" type="text" maxlength="64" placeholder="WORD" autocomplete="off" />
+              <input id="playlist-duration-input" type="number" min="1" placeholder="seconds" value="5" />
+              <button class="btn-ghost" id="playlist-add-btn">Add frame</button>
+            </div>
+            <div id="playlist-items"></div>
+            <div id="playlist-empty">No frames yet — add one above.</div>
+            <div id="playlist-actions">
+              <button class="btn-ghost" id="playlist-shuffle-btn">Shuffle</button>
+              <button class="btn-ghost" id="playlist-clear-btn">Clear</button>
+              <label class="playlist-sync-label"><input type="checkbox" id="playlist-sync-checkbox" /> Sync start</label>
+              <button class="btn" id="playlist-send-btn">Send Playlist</button>
+            </div>
+            <p class="input-hint">Each frame is shown for its duration, then the next plays. <code>%S</code> <code>%m</code> <code>%H</code> work in frame text too.</p>
+            <div class="feedback" id="playlist-feedback"></div>
+          </div>
         </div>
 
         <!-- Module commands -->
@@ -666,6 +780,7 @@
               <div style="display:flex; gap:8px; flex-wrap:wrap;">
                 <button class="btn-ghost" id="reboot-btn">Reboot</button>
                 <button class="btn-ghost" id="blink-btn">Blink</button>
+                <button class="btn-danger" id="reset-btn">Reset</button>
               </div>
               <div class="feedback" id="actions-feedback"></div>
             </div>
@@ -684,9 +799,20 @@
               <div class="feedback" id="homing-feedback"></div>
             </div>
 
+            <!-- Debug logging -->
+            <div class="card" id="debug-card">
+              <h4>Debug Logging</h4>
+              <p class="device-log-hint">Records calibration values, every hall sensor pass and every move in the module's device log, to track down positioning problems. Stays on across restarts until turned off. Needs firmware with debug mode; older firmware ignores it.</p>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button class="btn-ghost" id="debug-on-btn">Turn On</button>
+                <button class="btn-ghost" id="debug-off-btn">Turn Off</button>
+              </div>
+              <div class="feedback" id="debug-feedback"></div>
+            </div>
+
             <!-- Upload firmware -->
             <div class="card" id="firmware-card">
-              <h4>Upload Firmware</h4>
+              <h4>Update Firmware</h4>
 
               <p id="firmware-disclaimer">Firmware upgrade works by starting a HTTP server on your computer from which the flip forward modules retrieve the firmware.</p>
 
@@ -702,19 +828,33 @@
               </div>
 
               <div id="firmware-form">
-                <div class="firmware-mode-tabs">
-                  <button class="firmware-mode-tab active" id="firmware-tab-file">Local File</button>
-                  <button class="firmware-mode-tab" id="firmware-tab-url">Public URL</button>
+                <div id="firmware-release-section">
+                  <div id="firmware-current"></div>
+                  <div id="firmware-release-list"></div>
+                  <div id="firmware-release-error" style="display:none"></div>
+                  <label id="firmware-flavor-confirm" style="display:none">
+                    <input type="checkbox" id="firmware-flavor-checkbox" />
+                    <span>This display's firmware type is unknown. I confirm the selected release matches my board (<span id="firmware-flavor-confirm-name"></span>).</span>
+                  </label>
                 </div>
 
-                <div id="firmware-dropzone">Drop firmware.bin here or click to browse</div>
-                <div id="firmware-file-info">
-                  <span id="firmware-file-name"></span>
-                  <button id="firmware-clear-btn" title="Clear">×</button>
-                </div>
-                <input type="text" id="firmware-url-input" placeholder="https://example.com/firmware.bin" autocomplete="off" style="display:none" />
+                <button class="firmware-override-toggle" id="firmware-override-toggle" type="button">Use a local .bin file instead</button>
 
-                <div class="firmware-fields">
+                <div id="firmware-override" style="display:none">
+                  <div class="firmware-mode-tabs">
+                    <button class="firmware-mode-tab active" id="firmware-tab-file">Local File</button>
+                    <button class="firmware-mode-tab" id="firmware-tab-url">Public URL</button>
+                  </div>
+
+                  <div id="firmware-dropzone">Drop firmware.bin here or click to browse</div>
+                  <div id="firmware-file-info">
+                    <span id="firmware-file-name"></span>
+                    <button id="firmware-clear-btn" title="Clear">×</button>
+                  </div>
+                  <input type="text" id="firmware-url-input" placeholder="https://example.com/firmware.bin" autocomplete="off" style="display:none" />
+                </div>
+
+<div class="firmware-fields">
                   <div class="firmware-field">
                     <label for="firmware-ssid">WiFi SSID</label>
                     <input type="text" id="firmware-ssid" placeholder="Network name" autocomplete="off" />
@@ -727,6 +867,7 @@
                     </div>
                   </div>
                 </div>
+                <p class="device-log-hint">The modules join this WiFi to download the update.</p>
                 <button class="btn" id="firmware-update-btn" disabled>Update Firmware</button>
               </div>
 
@@ -772,6 +913,7 @@
               <div id="device-log-result" style="display:none">
                 <div id="device-log-result-header">
                   <span id="device-log-result-count"></span>
+                  <button class="btn-ghost" id="device-log-save-btn">Save .txt</button>
                   <button class="btn-ghost" id="device-log-refetch-btn">Refetch</button>
                 </div>
                 <div id="device-log-module-tabs"></div>

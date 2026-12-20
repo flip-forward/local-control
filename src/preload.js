@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('splitflap', {
   startFirmwareServer: (filePath) => ipcRenderer.invoke('firmware:start', { filePath }),
   stopFirmwareServer: () => ipcRenderer.invoke('firmware:stop'),
   getFirmwareServerInfo: () => ipcRenderer.invoke('firmware:server-info'),
+  getFirmwareReleases: (id, force) => ipcRenderer.invoke('firmware:releases', { id, force }),
+  prepareFirmwareRelease: (version, flavor) => ipcRenderer.invoke('firmware:prepare-release', { version, flavor }),
   sendFirmwareUpdate: (id, modules, ip, port, ssid, password) =>
     ipcRenderer.invoke('firmware:update', { id, modules, ip, port, ssid, password }),
   sendFirmwareUpdateFromUrl: (id, modules, url, ssid, password) =>

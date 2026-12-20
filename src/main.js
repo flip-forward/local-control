@@ -1,11 +1,18 @@
 const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 if (process.env.NODE_ENV !== 'production') {
-  try { require('electron-reload')(__dirname); } catch (_) {}
+  // useFsEvents: false — chokidar's native macOS fsevents watcher deadlocks in
+  // Node's environment teardown (fse_instance_destroy), so with it the process
+  // hangs after 'quit' and has to be force-quit. fs.watch shuts down cleanly.
+  try { require('electron-reload')(__dirname, { useFsEvents: false }); } catch (_) {}
 }
 const path = require('path');
 const http = require('http');
 const fs = require('fs');
 const os = require('os');
+const crypto = require('crypto');
+const { Readable } = require('stream');
+const { pipeline } = require('stream/promises');
+const { parseManifest, listReleases, parseSemver } = require('./firmware-releases');
 const QRCode = require('qrcode');
 const { Bonjour } = require('bonjour-service');
 
@@ -15,6 +22,7 @@ const displays = new Map();
 
 let firmwareServer = null;
 let currentFirmwarePath = null;
+let currentFirmwareMd5 = null;
 
 // ── Log store ─────────────────────────────────────────────────
 
@@ -59,24 +67,68 @@ function createWindow() {
 
 // ── mDNS discovery ────────────────────────────────────────────
 
+// TXT fields are optional; old firmware advertises none.
+function buildDisplay(service, extra = {}) {
+  const txt = service.txt ?? {};
+  const pick = (key) => (txt[key] != null && txt[key] !== '' ? String(txt[key]) : undefined);
+  const txtName = pick('name');
+  const txtId = pick('id');
+  const txtFw = pick('fw');
+  const txtDisc = pick('disc');
+  const txtVer = pick('ver');
+  const txtFlavor = pick('flavor');
+  const txtSetup = pick('setup');
+  return {
+    id: `${service.name}@${service.host}`,
+    name: txtName ?? service.name,
+    host: service.host,
+    port: service.port,
+    addresses: service.addresses,
+    ...(txtId && { deviceId: txtId }),
+    ...(txtFw && { fw: txtFw }),
+    ...(txtVer && { ver: txtVer }),
+    ...(txtFlavor && { flavor: txtFlavor }),
+    ...(txtDisc && { disc: txtDisc }),
+    ...(txtSetup && { setup: true }),
+    ...extra,
+  };
+}
+
 function startDiscovery() {
   bonjour = new Bonjour();
 
   const browser = bonjour.find({ type: 'splitflap' }, (service) => {
-    const id = `${service.name}@${service.host}`;
-    const display = {
-      id,
-      name: service.name,
-      host: service.host,
-      port: service.port,
-      addresses: service.addresses,
-    };
-    displays.set(id, display);
+    const display = buildDisplay(service);
+    // A setup-mode entry found via _http._tcp for the same host is superseded.
+    for (const [key, d] of displays) {
+      if (d.setup && d.host === service.host && key !== display.id) {
+        displays.delete(key);
+        mainWindow?.webContents.send('display:lost', key);
+      }
+    }
+    displays.set(display.id, display);
     mainWindow?.webContents.send('display:found', display);
   });
 
   browser.on('down', (service) => {
     const id = `${service.name}@${service.host}`;
+    displays.delete(id);
+    mainWindow?.webContents.send('display:lost', id);
+  });
+
+  // AP / setup-mode displays advertise a plain _http._tcp service named splitflap*.
+  const httpBrowser = bonjour.find({ type: 'http' }, (service) => {
+    const isSplitflap = /^splitflap/i.test(service.name ?? '') || /^splitflap/i.test(service.host ?? '');
+    if (!isSplitflap) return;
+    if ([...displays.values()].some((d) => d.host === service.host)) return;
+    const display = buildDisplay(service, { setup: true });
+    displays.set(display.id, display);
+    mainWindow?.webContents.send('display:found', display);
+  });
+
+  httpBrowser.on('down', (service) => {
+    const id = `${service.name}@${service.host}`;
+    if (!displays.get(id)?.setup) return;
     displays.delete(id);
     mainWindow?.webContents.send('display:lost', id);
   });
@@ -127,27 +179,56 @@ const EVENT_NAMES = {
   0x0A: 'EVT_OTA_BAD_CONFIG',
   0x0B: 'EVT_OTA_WIFI_FAIL',
   0x0C: 'EVT_OTA_NO_UPDATE',
+  // debug-mode firmware (DEBUGMODE:1) and always-on homing results
+  0x10: 'EVT_DEBUG_MODE',
+  0x11: 'EVT_DEBUG_CONFIG',
+  0x12: 'EVT_DEBUG_ALPHABET',
+  0x13: 'EVT_DEBUG_HALL_EDGE',
+  0x14: 'EVT_DEBUG_MOVE',
+  0x15: 'EVT_DEBUG_DISPLAY',
+  0x16: 'EVT_DEBUG_LIMIT',
+  0x17: 'EVT_HOMING_NO_RESULT',
+  0x18: 'EVT_HOMING_DETAIL',
 };
+
+// value is an int32 in the firmware for these (positions, step counts, offsets)
+const SIGNED_VALUE_EVENTS = new Set([0x05, 0x11, 0x13, 0x14, 0x15]);
+// continuation chunk (value = byte offset > 0) -> events whose text it continues
+const CONTINUES = { 0x12: [0x12], 0x18: [0x05, 0x17] };
 
 function parseLogEntries(buf) {
   const entries = [];
+  let head = null; // last entry a continuation chunk may belong to
   for (let i = 0; i + LOG_ENTRY_SIZE <= buf.length; i += LOG_ENTRY_SIZE) {
     if (buf[i] !== 0xAB) continue;
     const event = buf[i + 1];
     const eventNumber = buf.readUInt32LE(i + 2);
     const timestamp = buf.readUInt32LE(i + 6);
-    const value = buf.readUInt32LE(i + 10);
+    const value = SIGNED_VALUE_EVENTS.has(event) ? buf.readInt32LE(i + 10) : buf.readUInt32LE(i + 10);
     const strLen = Math.min(buf[i + 14], 48);
-    const str = strLen > 0 ? buf.slice(i + 15, i + 15 + strLen).toString('utf8').replace(/\0/g, '') : '';
-    entries.push({
+    const raw = strLen > 0 ? buf.slice(i + 15, i + 15 + strLen) : Buffer.alloc(0);
+
+    // Long strings (alphabet, smart-homing samples) are split over several entries:
+    // join the bytes onto the first one (bytes, so split UTF-8 characters survive).
+    const isContinuation = CONTINUES[event] && value > 0;
+    if (isContinuation && head && CONTINUES[event].includes(head.event)) {
+      head._raw = Buffer.concat([head._raw, raw]);
+      head.str = head._raw.toString('utf8').replace(/\0/g, '');
+      continue;
+    }
+    const entry = {
       event,
       name: EVENT_NAMES[event] ?? `0x${event.toString(16).padStart(2, '0')}`,
       eventNumber,
       timestamp,
       value,
-      str,
-    });
+      str: raw.toString('utf8').replace(/\0/g, ''),
+      _raw: raw,
+    };
+    entries.push(entry);
+    if (!isContinuation) head = entry;
   }
+  for (const e of entries) delete e._raw;
   return entries;
 }
 
@@ -217,7 +298,9 @@ async function startFirmwareServer() {
         if (index !== null) {
           mainWindow?.webContents.send('firmware:requested', { index: parseInt(index, 10) });
         }
-        fs.stat(currentFirmwarePath, (err, stat) => {
+        const servePath = currentFirmwarePath;
+        const serveMd5 = currentFirmwareMd5;
+        fs.stat(servePath, (err, stat) => {
           if (err) {
             res.writeHead(404);
             res.end();
@@ -227,8 +310,9 @@ async function startFirmwareServer() {
           res.writeHead(200, {
             'Content-Type': 'application/octet-stream',
             'Content-Length': stat.size,
+            ...(serveMd5 && { 'x-MD5': serveMd5 }),
           });
-          fs.createReadStream(currentFirmwarePath).pipe(res);
+          fs.createReadStream(servePath).pipe(res);
           addLogEntry({ direction: 'in', method: 'GET', path: req.url, status: 200, ok: true });
         });
       } else if (req.method === 'POST') {
@@ -283,6 +367,8 @@ async function getFirmwareServerInfo() {
 function stopFirmwareServer() {
   if (firmwareServer) {
     firmwareServer.close();
+    // Also drop keep-alive / in-flight sockets (modules, browsers on /test).
+    firmwareServer.closeAllConnections?.();
     firmwareServer = null;
   }
 }
@@ -332,9 +418,140 @@ ipcMain.handle('firmware:pick', async () => {
   return result.canceled ? null : result.filePaths[0];
 });
 
-ipcMain.handle('firmware:start', async (_event, { filePath }) => {
+// MD5 is computed once here (stream hash) and sent as x-MD5 on every request.
+function md5File(filePath) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('md5');
+    const stream = fs.createReadStream(filePath);
+    stream.on('error', reject);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('end', () => resolve(hash.digest('hex')));
+  });
+}
+
+async function setCurrentFirmware(filePath) {
+  currentFirmwareMd5 = null;
   currentFirmwarePath = filePath;
-  return { ok: true };
+  currentFirmwareMd5 = await md5File(filePath);
+  return currentFirmwareMd5;
+}
+
+ipcMain.handle('firmware:start', async (_event, { filePath }) => {
+  try {
+    const md5 = await setCurrentFirmware(filePath);
+    return { ok: true, md5 };
+  } catch (err) {
+    currentFirmwarePath = null;
+    currentFirmwareMd5 = null;
+    return { ok: false, error: err.message };
+  }
+});
+
+// ── Firmware releases ─────────────────────────────────────────
+
+const MANIFEST_URL = 'https://www.flipforward.de/firmware/manifest.json';
+const MANIFEST_TTL_MS = 60 * 1000;
+let manifestCache = null; // { at, releases }
+
+async function fetchWithTimeout(url, ms) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await fetch(url, { signal: controller.signal, headers: { 'Cache-Control': 'no-cache' } });
+  } catch (err) {
+    throw new Error(err.name === 'AbortError' ? 'Request timed out' : err.message);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function getManifest(force = false) {
+  if (!force && manifestCache && Date.now() - manifestCache.at < MANIFEST_TTL_MS) return manifestCache.releases;
+  const res = await fetchWithTimeout(MANIFEST_URL, 8000);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const releases = parseManifest(await res.json());
+  manifestCache = { at: Date.now(), releases };
+  return releases;
+}
+
+// Version/flavor of a display: mDNS TXT first, otherwise GET /info (firmware >= 1.0.0).
+async function getDisplayVersion(display) {
+  if (display.ver) return { version: display.ver, flavor: display.flavor ?? null };
+  try {
+    const ip = display.addresses?.[0] ?? display.host;
+    const res = await fetchWithTimeout(`http://${ip}/info`, 3000);
+    if (!res.ok) return { version: null, flavor: display.flavor ?? null };
+    const info = await res.json();
+    const version = parseSemver(info.version) ? String(info.version) : null;
+    const flavor = typeof info.flavor === 'string' && info.flavor ? info.flavor : (display.flavor ?? null);
+    return { version, flavor };
+  } catch (_) {
+    return { version: null, flavor: display.flavor ?? null };
+  }
+}
+
+ipcMain.handle('firmware:releases', async (_event, { id, force }) => {
+  const display = displays.get(id);
+  if (!display) return { ok: false, error: 'Display not found' };
+  const current = await getDisplayVersion(display);
+  try {
+    const all = await getManifest(!!force);
+    return { ok: true, current, releases: listReleases(all, current.flavor, current.version) };
+  } catch (err) {
+    return { ok: false, current, error: `Could not load firmware list: ${err.message}` };
+  }
+});
+
+// Downloads a release (https first, then the manifest URL), verifies size + md5, and serves it.
+ipcMain.handle('firmware:prepare-release', async (_event, { version, flavor }) => {
+  try {
+    const releases = await getManifest();
+    const rel = releases.find((r) => r.version === version && r.flavor === flavor);
+    if (!rel) return { ok: false, error: 'Release not found in manifest' };
+    if (!/^[0-9A-Za-z.+-]+$/.test(rel.version) || !/^[0-9A-Za-z_-]+$/.test(rel.flavor)) {
+      return { ok: false, error: 'Invalid release identifier' };
+    }
+
+    const dir = path.join(app.getPath('userData'), 'firmware-cache');
+    await fs.promises.mkdir(dir, { recursive: true });
+    const dest = path.join(dir, `${rel.flavor}-${rel.version}.bin`);
+    const tmp = `${dest}.part`;
+
+    const candidates = [rel.url.replace(/^http:\/\//i, 'https://'), rel.url];
+    let lastError = 'Download failed';
+    let ok = false;
+    for (const url of [...new Set(candidates)]) {
+      try {
+        const res = await fetchWithTimeout(url, 30000);
+        if (!res.ok) { lastError = `HTTP ${res.status}`; continue; }
+        await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(tmp));
+        ok = true;
+        break;
+      } catch (err) {
+        lastError = err.message;
+      }
+    }
+    if (!ok) {
+      await fs.promises.rm(tmp, { force: true });
+      return { ok: false, error: `Download failed: ${lastError}` };
+    }
+
+    const stat = await fs.promises.stat(tmp);
+    if (rel.size != null && stat.size !== rel.size) {
+      await fs.promises.rm(tmp, { force: true });
+      return { ok: false, error: `Size mismatch: expected ${rel.size} bytes, got ${stat.size}` };
+    }
+    const md5 = await md5File(tmp);
+    if (rel.md5 && md5 !== rel.md5) {
+      await fs.promises.rm(tmp, { force: true });
+      return { ok: false, error: `Checksum mismatch: expected ${rel.md5}, got ${md5}` };
+    }
+    await fs.promises.rename(tmp, dest);
+    await setCurrentFirmware(dest);
+    return { ok: true, size: stat.size, md5 };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
 });
 
 ipcMain.handle('firmware:server-info', async () => {
@@ -362,10 +579,27 @@ ipcMain.handle('firewall:open-port', async (_event, port) => {
 
 ipcMain.handle('firmware:stop', () => {
   currentFirmwarePath = null;
+  currentFirmwareMd5 = null;
   return { ok: true };
 });
 
+// Every module, on any firmware, parses "<url>%<ssid>%<password>": always send them, so
+// displays whose head is older than 1.0.0 (no credential fill-in) still update. '%' and
+// line breaks would break that format, so they are refused here instead of failing
+// silently on the display.
+function credentialSuffix(ssid, password) {
+  ssid = (ssid ?? '').trim();
+  password = password ?? '';
+  if (!ssid) return { ok: false, error: 'WiFi SSID is required.' };
+  if (/[%\r\n]/.test(ssid) || /[%\r\n]/.test(password)) {
+    return { ok: false, error: 'WiFi SSID and password cannot contain "%" or line breaks.' };
+  }
+  return { ok: true, suffix: `%${ssid}%${password}` };
+}
+
 ipcMain.handle('firmware:update-url', async (_event, { id, modules, url, ssid, password }) => {
+  const cred = credentialSuffix(ssid, password);
+  if (!cred.ok) return cred;
   const display = displays.get(id);
   if (!display) return { ok: false, error: 'Display not found' };
 
@@ -373,8 +607,8 @@ ipcMain.handle('firmware:update-url', async (_event, { id, modules, url, ssid, p
   for (let i = 0; i < sorted.length; i++) {
     if (i > 0) await new Promise(r => setTimeout(r, 200));
     const mod = sorted[i];
-    const command = `${mod}:FIRMWAREUPDATE:${url}%${ssid}%${password}`;
-    console.log(`[firmware] sending url update: ${command}`);
+    const command = `${mod}:FIRMWAREUPDATE:${url}${cred.suffix}`;
+    console.log(`[firmware] sending url update: ${command.slice(0, command.length - (password ?? "").length)}***`);
     const result = await postCommand(display, command);
     if (!result.ok) return { ok: false, error: `Module ${mod}: ${result.error}` };
   }
@@ -382,6 +616,8 @@ ipcMain.handle('firmware:update-url', async (_event, { id, modules, url, ssid, p
 });
 
 ipcMain.handle('display:fetch-log', async (_event, { id, modules, ssid, password }) => {
+  const cred = credentialSuffix(ssid, password);
+  if (!cred.ok) return cred;
   const display = displays.get(id);
   if (!display) return { ok: false, error: 'Display not found' };
   const ip = await getLocalIP();
@@ -390,13 +626,15 @@ ipcMain.handle('display:fetch-log', async (_event, { id, modules, ssid, password
     if (i > 0) await new Promise(r => setTimeout(r, 200));
     const mod = sorted[i];
     const url = `http://${ip}:${FIRMWARE_PORT}/log?id=${id}&module=${mod}`;
-    const result = await postCommand(display, `${mod}:UPLOADLOG:${url}%${ssid}%${password}`);
+    const result = await postCommand(display, `${mod}:UPLOADLOG:${url}${cred.suffix}`);
     if (!result.ok) return { ok: false, error: `Module ${mod}: ${result.error}` };
   }
   return { ok: true };
 });
 
 ipcMain.handle('firmware:update', async (_event, { id, modules, ip, port, ssid, password }) => {
+  const cred = credentialSuffix(ssid, password);
+  if (!cred.ok) return cred;
   const display = displays.get(id);
   if (!display) return { ok: false, error: 'Display not found' };
 
@@ -407,8 +645,8 @@ ipcMain.handle('firmware:update', async (_event, { id, modules, ip, port, ssid, 
     if (i > 0) await new Promise(r => setTimeout(r, 200));
     const mod = sorted[i];
     const cmdUrl = `http://${ip}:${port}/firmware.bin?index=${mod}`;
-    const command = `${mod}:FIRMWAREUPDATE:${cmdUrl}%${ssid}%${password}`;
-    console.log(`[firmware] sending: ${command}`);
+    const command = `${mod}:FIRMWAREUPDATE:${cmdUrl}${cred.suffix}`;
+    console.log(`[firmware] sending: ${command.slice(0, command.length - (password ?? "").length)}***`);
     const result = await postCommand(display, command);
     if (!result.ok) return { ok: false, error: `Module ${mod}: ${result.error}` };
   }
@@ -427,8 +665,16 @@ app.whenReady().then(async () => {
   });
 });
 
+// On macOS the app stays in the dock after its window closes, and 'activate'
+// reopens a window that still needs the server and discovery, so only tear
+// them down when the app really quits ('window-all-closed' is not emitted on
+// Cmd+Q / app.quit() anyway).
 app.on('window-all-closed', () => {
-  stopFirmwareServer();
-  bonjour?.destroy();
   if (process.platform !== 'darwin') app.quit();
+});
+
+app.on('will-quit', () => {
+  try { stopFirmwareServer(); } catch (err) { console.error('[quit] firmware server:', err.message); }
+  try { bonjour?.destroy(); } catch (err) { console.error('[quit] bonjour:', err.message); }
+  bonjour = null;
 });
