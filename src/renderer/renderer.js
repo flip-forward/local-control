@@ -1051,6 +1051,7 @@ const EVENT_BADGE_LABELS = {
   0x17: 'HOMING FAIL',
   0x18: 'HOMING DETAIL',
   0x19: 'HALL LOOP',
+  0x1A: 'STALL',
 };
 
 function eventBadgeClass(event) {
@@ -1061,7 +1062,7 @@ function eventBadgeClass(event) {
   if (event === 0x07) return 'evt-rotation';
   if ([0x02, 0x03, 0x0C].includes(event)) return 'evt-ota';
   if ([0x04, 0x0A, 0x0B, 0x17, 0x19].includes(event)) return 'evt-error';
-  if (event >= 0x10 && event <= 0x18) return 'evt-debug';
+  if ((event >= 0x10 && event <= 0x18) || event === 0x1A) return 'evt-debug';
   return 'evt-unknown';
 }
 
@@ -1082,6 +1083,7 @@ function eventDetail(entry) {
     case 0x13: return `at ${entry.value}  ${entry.str}`.trim();
     case 0x14: return `${entry.value} steps  ${entry.str}`.trim();
     case 0x15: return `target ${entry.value}  ${entry.str}`.trim();
+    case 0x1A: return `longest loop pause ${entry.str}`.trim();
     case 0x19: return `move given up (hall resets past target)  ${entry.str}`.trim();
     default:   return entry.str || '';
   }

@@ -190,6 +190,7 @@ const EVENT_NAMES = {
   0x17: 'EVT_HOMING_NO_RESULT',
   0x18: 'EVT_HOMING_DETAIL',
   0x19: 'EVT_HALL_LOOP',
+  0x1A: 'EVT_DEBUG_STALL',
 };
 
 // value is an int32 in the firmware for these (positions, step counts, offsets)
