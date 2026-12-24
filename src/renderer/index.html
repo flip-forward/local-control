@@ -294,6 +294,8 @@
     .playlist-item-controls button:disabled { opacity: 0.25; cursor: not-allowed; }
     .playlist-item-controls button.remove:hover { color: var(--flip-danger); }
     #playlist-actions { display: flex; align-items: center; gap: 0.625rem; flex-wrap: wrap; margin-top: 0.5rem; }
+    #layout-row { display: flex; align-items: center; gap: 0.625rem; flex-wrap: wrap; margin-bottom: 0.875rem; font-size: 0.8rem; color: var(--flip-muted); }
+    #layout-row input[type="number"] { width: 72px; }
     .playlist-sync-label { font-size: 0.8rem; color: var(--flip-muted); display: flex; align-items: center; gap: 0.375rem; cursor: pointer; }
     #text-input { flex: 1; max-width: 400px; font-size: 1rem; font-weight: 300; letter-spacing: 0.08em; padding: 0.5rem 0.75rem; }
     #interval-input { width: 90px; }
@@ -723,6 +725,14 @@
           <div class="send-mode-tabs">
             <button class="send-mode-tab active" id="send-mode-tab-text">Text</button>
             <button class="send-mode-tab" id="send-mode-tab-playlist">Playlist</button>
+          </div>
+
+          <div id="layout-row">
+            <span>Display size</span>
+            <input id="layout-cols" type="number" min="1" max="20" placeholder="cols" aria-label="Columns" />
+            <span>&times;</span>
+            <input id="layout-rows" type="number" min="1" max="20" placeholder="rows" aria-label="Rows" />
+            <label class="playlist-sync-label"><input type="checkbox" id="layout-align" /> Magic align (center)</label>
           </div>
 
           <div id="text-mode">

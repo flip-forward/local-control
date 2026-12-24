@@ -37,6 +37,10 @@ const playlistFeedback      = document.getElementById('playlist-feedback');
 
 let playlistItems = [];
 
+const layoutCols  = document.getElementById('layout-cols');
+const layoutRows  = document.getElementById('layout-rows');
+const layoutAlign = document.getElementById('layout-align');
+
 const moduleSelect        = document.getElementById('module-select');
 const displaycharGrid     = document.getElementById('displaychar-grid');
 const displaycharFeedback = document.getElementById('displaychar-feedback');
@@ -203,6 +207,7 @@ function selectDisplay(id) {
   updateHomingCardState();
   restoreFirmwareState(id);
   restoreDeviceLogState(id);
+  restoreLayout(id);
   speedSelect.value = '20';
   window.splitflap.sendCommand(id, '@', 'MAXSPEED', '20');
   textInput.focus();
@@ -253,12 +258,79 @@ function updateHomingConfirmStep() {
   homingConfirmStep.textContent = `Step ${homingStep + 1} / ${HOMING_STEPS}`;
 }
 
+// ── Text layout (blank padding / magic align) ─────────────────
+
+const LINE_SIZE = 20;
+const layoutKey = (id) => `layout.${id}`;
+
+// Dimensions are remembered per display.
+function restoreLayout(id) {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(layoutKey(id))) ?? {}; } catch { /* use defaults */ }
+  layoutCols.value = saved.cols ?? '';
+  layoutRows.value = saved.rows ?? '';
+  layoutAlign.checked = saved.align ?? false;
+}
+
+function saveLayout() {
+  if (!selectedId) return;
+  localStorage.setItem(layoutKey(selectedId), JSON.stringify({
+    cols: layoutCols.value, rows: layoutRows.value, align: layoutAlign.checked,
+  }));
+}
+
+[layoutCols, layoutRows].forEach((el) => el.addEventListener('input', saveLayout));
+layoutAlign.addEventListener('change', () => {
+  saveLayout();
+  if (!layoutAlign.checked) return;
+  if (!layoutCols.value) layoutCols.focus();
+  else if (!layoutRows.value) layoutRows.focus();
+});
+
+// Word-wrap and center text on a cols × rows grid, returned row by row.
+// Time tokens (%H, %m, %S) are as wide as the two digits they expand to.
+function centerText(text, cols, rows) {
+  const lines = [];
+  for (const word of text.split(/\s+/)) {
+    const last = lines.length - 1;
+    if (last >= 0 && lines[last].length + 1 + word.length <= cols) lines[last] += ` ${word}`;
+    else lines.push(word);
+  }
+  if (lines.length > rows || lines.some((l) => l.length > cols)) {
+    throw new Error(`"${text}" doesn't fit on ${cols} × ${rows}.`);
+  }
+  const top = Math.floor((rows - lines.length) / 2);
+  return ' '.repeat(top * cols) + lines
+    .map((l) => (' '.repeat(Math.floor((cols - l.length) / 2)) + l).padEnd(cols))
+    .join('');
+}
+
+// Trailing blanks clear modules still showing a previous, longer text.
+function layoutText(text) {
+  if (!layoutAlign.checked) return text.padEnd(LINE_SIZE);
+  const cols = Number(layoutCols.value);
+  const rows = Number(layoutRows.value);
+  const valid = (n) => Number.isInteger(n) && n >= 1 && n <= LINE_SIZE;
+  if (!valid(cols) || !valid(rows)) {
+    throw new Error(`Enter the display size (columns × rows, 1–${LINE_SIZE} each) to use magic align.`);
+  }
+  return centerText(text, cols, rows).padEnd(Math.max(LINE_SIZE, cols * rows));
+}
+
 // ── Send message ──────────────────────────────────────────────
 
 sendBtn.addEventListener('click', async () => {
   if (!selectedId) return;
-  const text = textInput.value.trim();
-  if (!text) return;
+  const input = textInput.value.trim();
+  if (!input) return;
+
+  let text;
+  try {
+    text = layoutText(input);
+  } catch (err) {
+    setFeedback(sendFeedback, { ok: false, error: err.message });
+    return;
+  }
 
   const interval = intervalInput.value.trim();
   // Firmware format: SHOWPERIODIC:<intervalMs>:<message> (input is in seconds)
@@ -369,7 +441,13 @@ playlistSendBtn.addEventListener('click', async () => {
     return;
   }
 
-  const body = playlistItems.map((item) => `${item.word}%${item.duration}`).join('%');
+  let body;
+  try {
+    body = playlistItems.map((item) => `${layoutText(item.word)}%${item.duration}`).join('%');
+  } catch (err) {
+    setFeedback(playlistFeedback, { ok: false, error: err.message });
+    return;
+  }
   const sync = playlistSyncCheckbox.checked ? `|${Math.floor(Date.now() / 1000)}` : '';
   const command = `@:PLAYLIST:${body}${sync}`;
 
