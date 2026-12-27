@@ -43,6 +43,16 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
+      # The release stays a draft unless this passes on every OS (see publish).
+      - name: Launch packaged app
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a node scripts/smoke-test.mjs
+          else
+            node scripts/smoke-test.mjs
+          fi
+
   publish:
     needs: release
     runs-on: ubuntu-latest

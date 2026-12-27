@@ -19,6 +19,7 @@ const { Bonjour } = require('bonjour-service');
 
 let mainWindow;
 let bonjour;
+let discoveryTimer = null;
 const displays = new Map();
 
 let firmwareServer = null;
@@ -95,10 +96,19 @@ function buildDisplay(service, extra = {}) {
   };
 }
 
+// bonjour-service queries only once, when a browser starts. On first launch
+// macOS drops that query while its local network prompt is open, and there is
+// no event for the user's answer, so keep asking: with a fresh socket until
+// anything on the network answers, then just by repeating the query.
+const DISCOVERY_RETRY_MS = 5000;
+const DISCOVERY_REFRESH_MS = 15000;
+
 function startDiscovery() {
   bonjour = new Bonjour();
+  let answered = false;
 
   const browser = bonjour.find({ type: 'splitflap' }, (service) => {
+    answered = true;
     const display = buildDisplay(service);
     // A setup-mode entry found via _http._tcp for the same host is superseded.
     for (const [key, d] of displays) {
@@ -119,6 +129,7 @@ function startDiscovery() {
 
   // AP / setup-mode displays advertise a plain _http._tcp service named splitflap*.
   const httpBrowser = bonjour.find({ type: 'http' }, (service) => {
+    answered = true;
     const isSplitflap = /^splitflap/i.test(service.name ?? '') || /^splitflap/i.test(service.host ?? '');
     if (!isSplitflap) return;
     if ([...displays.values()].some((d) => d.host === service.host)) return;
@@ -133,6 +144,18 @@ function startDiscovery() {
     displays.delete(id);
     mainWindow?.webContents.send('display:lost', id);
   });
+
+  const tick = () => {
+    if (!answered) {
+      bonjour.destroy();
+      startDiscovery();
+      return;
+    }
+    browser.update();
+    httpBrowser.update();
+    discoveryTimer = setTimeout(tick, DISCOVERY_REFRESH_MS);
+  };
+  discoveryTimer = setTimeout(tick, DISCOVERY_RETRY_MS);
 }
 
 // ── Shared HTTP helper ────────────────────────────────────────
@@ -703,6 +726,7 @@ app.on('window-all-closed', () => {
 
 app.on('will-quit', () => {
   try { stopFirmwareServer(); } catch (err) { console.error('[quit] firmware server:', err.message); }
+  clearTimeout(discoveryTimer);
   try { bonjour?.destroy(); } catch (err) { console.error('[quit] bonjour:', err.message); }
   bonjour = null;
 });
