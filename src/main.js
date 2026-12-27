@@ -57,7 +57,7 @@ function createWindow() {
     title: 'flip forward',
   });
 
-  if (process.platform === 'darwin') app.dock.setIcon(iconPath);
+  if (process.platform === 'darwin' && !app.isPackaged) app.dock.setIcon(iconPath);
 
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 
