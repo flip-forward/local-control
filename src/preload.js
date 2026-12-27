@@ -7,6 +7,9 @@ contextBridge.exposeInMainWorld('splitflap', {
   sendCommand: (id, module, command, content) =>
     ipcRenderer.invoke('module:command', { id, module, command, content }),
 
+  getTimezone: (id, candidates) => ipcRenderer.invoke('display:get-timezone', { id, candidates }),
+  setTimezone: (id, zone) => ipcRenderer.invoke('display:set-timezone', { id, zone }),
+
   pickFirmwareFile: () => ipcRenderer.invoke('firmware:pick'),
   startFirmwareServer: (filePath) => ipcRenderer.invoke('firmware:start', { filePath }),
   stopFirmwareServer: () => ipcRenderer.invoke('firmware:stop'),

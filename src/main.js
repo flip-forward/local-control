@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 const { parseManifest, listReleases, parseSemver } = require('./firmware-releases');
+const { isTimezone, posixTimezone } = require('./timezone');
 const QRCode = require('qrcode');
 const { Bonjour } = require('bonjour-service');
 
@@ -403,6 +404,31 @@ ipcMain.handle('display:send-raw', async (_event, { id, command }) => {
   const display = displays.get(id);
   if (!display) return { ok: false, error: 'Display not found' };
   return postCommand(display, command);
+});
+
+// Reads the clock rule from GET /settings. Firmware up to 1.1.2 has no "timezone" there and
+// always shows UTC. A rule fits several zones, so the first matching candidate names it.
+ipcMain.handle('display:get-timezone', async (_event, { id, candidates }) => {
+  const display = displays.get(id);
+  if (!display) return { ok: false, error: 'Display not found' };
+  try {
+    const ip = display.addresses?.[0] ?? display.host;
+    const res = await fetchWithTimeout(`http://${ip}/settings`, 5000);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const rule = (await res.json()).timezone;
+    if (typeof rule !== 'string') return { ok: true, supported: false };
+    const zone = rule ? candidates.filter(isTimezone).find((z) => posixTimezone(z) === rule) : null;
+    return { ok: true, supported: true, isSet: !!rule, zone: zone ?? null };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('display:set-timezone', async (_event, { id, zone }) => {
+  const display = displays.get(id);
+  if (!display) return { ok: false, error: 'Display not found' };
+  if (!isTimezone(zone)) return { ok: false, error: 'Unknown time zone' };
+  return postCommand(display, `@:TIMEZONE:${posixTimezone(zone)}`);
 });
 
 ipcMain.handle('module:command', async (_event, { id, module, command, content }) => {

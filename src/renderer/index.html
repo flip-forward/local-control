@@ -809,6 +809,45 @@
               <div class="feedback" id="homing-feedback"></div>
             </div>
 
+            <!-- Clock -->
+            <div class="card" id="clock-card">
+              <h4>Clock</h4>
+              <p class="device-log-hint">The time zone for <code>%H</code>, <code>%m</code> and <code>%S</code> in texts. Applies to the whole display. Summer time is handled automatically.</p>
+              <select id="timezone-select" aria-label="Time zone" style="width:100%; margin-bottom:8px;"></select>
+              <p class="device-log-hint" id="timezone-status"></p>
+              <button class="btn-ghost" id="timezone-save-btn">Save Time Zone</button>
+              <div class="feedback" id="timezone-feedback"></div>
+            </div>
+
+            <!-- LED modules -->
+            <div class="card" id="led-card">
+              <h4>LED Modules</h4>
+              <p class="device-log-hint">For modules with an LED strip instead of flaps: the animation a character stands for. Steps are separated by <code>;</code> and loop. <code>500=f00</code> holds red for 500 ms, <code>500~f00</code> fades to it. <code>!</code> at the end plays once. A to Z have a default animation; deleting your own brings it back. Flap modules ignore this.</p>
+              <div style="display:flex; gap:8px; margin-bottom:8px;">
+                <input type="text" id="led-char" maxlength="1" value="A" aria-label="Character" spellcheck="false" style="width:48px; text-align:center;">
+                <input type="text" id="led-definition" list="led-examples" value="500=f00;500=00f" aria-label="Animation" spellcheck="false" style="flex:1; min-width:0;">
+                <datalist id="led-examples">
+                  <option value="f00">Solid</option>
+                  <option value="500=f00;500=00f">Switch</option>
+                  <option value="500=f00;500=000">Blink</option>
+                  <option value="1000~f00;1000~000">Breathe</option>
+                  <option value="500=f00,00f;500=00f,f00">Swap</option>
+                  <option value="100=fff;400~000!">Flash once</option>
+                </datalist>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+                <button class="btn-ghost" id="led-save-btn">Save</button>
+                <button class="btn-ghost" id="led-show-btn">Show</button>
+                <button class="btn-danger" id="led-delete-btn">Delete</button>
+              </div>
+              <div style="display:flex; gap:8px; align-items:center;">
+                <label for="led-count">LEDs per module</label>
+                <input type="number" id="led-count" min="1" max="64" value="8" style="width:72px;">
+                <button class="btn-ghost" id="led-count-btn">Save Count</button>
+              </div>
+              <div class="feedback" id="led-feedback"></div>
+            </div>
+
             <!-- Debug logging -->
             <div class="card" id="debug-card">
               <h4>Debug Logging</h4>

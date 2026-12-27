@@ -7,7 +7,7 @@ When connected to a WiFi network the display registers itself via mDNS:
 - Hostname: `splitflap-<displayID>.local`
 - Service type: `_splitflap._tcp` on port 80
 - The display ID is stored in EEPROM and set during provisioning.
-- TXT records on `_splitflap._tcp`: `id`, `fw` (git hash), `ver` (semantic version), `flavor` (`tmc2209` or `28byj48`), `name`, `proto=1`, `disc=cloud|local` (see [Instant discovery](#instant-discovery)). Clients must treat all of them as optional; older firmware sends none.
+- TXT records on `_splitflap._tcp`: `id`, `fw` (git hash), `ver` (semantic version), `flavor` (`tmc2209`, `28byj48` or `ws2812`), `name`, `proto=1`, `disc=cloud|local` (see [Instant discovery](#instant-discovery)). Clients must treat all of them as optional; older firmware sends none.
 
 In access-point / setup mode (no WiFi credentials yet):
 
@@ -156,7 +156,35 @@ Commands are addressed either to a specific module index or broadcast:
 **PLAYLIST format:** `WORD1%DURATION1%WORD2%DURATION2%...[|<unixTimestampSec>]`  
 Durations are in seconds. The optional `|timestamp` anchors the playlist to wall-clock time.
 
-**Time interpolation** in words: `%H` → hours (UTC), `%m` → minutes, `%S` → seconds. Zero-padded.
+**Time interpolation** in words: `%H` → hours, `%m` → minutes, `%S` → seconds. Zero-padded, in the time zone set with `TIMEZONE` (default UTC).
+
+### LED modules
+
+Modules with WS2812 LEDs instead of a drum (flavor `ws2812`). Each character stands for an animation; `SHOWWORD`, `SHOWPERIODIC`, `PLAYLIST` and `DISPLAYCHAR` play it. Drum modules and older firmware ignore these commands.
+
+| Command | Args | Description |
+|---------|------|-------------|
+| `DEFINEMAPPING:<char>:<definition>` | one printable ASCII character (case-sensitive), see below | Sets what the character looks like. An empty definition deletes it; `A` to `Z` then return to their default. Persisted, up to 40 characters per module. An invalid definition is ignored, the old one stays. |
+| `LEDCOUNT:<n>` | 1–64 (default 8) | Number of LEDs on the module. Persisted. |
+
+**Definition:** steps separated by `;`, played in a loop.
+
+| Step | Meaning |
+|------|---------|
+| `<ms>=<picture>` | Switch to the picture and hold it for `ms` (at most 3600000) |
+| `<ms>~<picture>` | Fade to the picture over `ms`. The first step fades from whatever is showing. |
+| `<picture>` | Stay on it forever. Last step only. |
+
+A picture is a list of colours separated by `,`. A colour is 3 hex digits, `x<n>` puts it on `n` LEDs (1–255): `f00,000x3` is one red LED and three dark ones. The picture repeats along the strip, so `f00` alone fills it. A `!` at the end of the definition plays it once and keeps the last picture.
+
+Examples: `500=f00;500=00f` switches between red and blue, `1000~f00;1000~000` breathes, `100=fff;400~000!` flashes once.
+
+- `A` to `Z` have a built-in default animation. Defaults take no storage and do not count towards the 40. To keep a letter dark, define it as `000`.
+- Any other character without a mapping (lower case letters, digits and a space too) turns the LEDs off.
+- Showing the character that is already showing does not restart its animation, because clocks resend their word on every refresh. `DISPLAYCHAR` always starts it from the beginning.
+- The whole command has to fit into 255 bytes, like every command for the chain.
+
+`GET /mappings` (flavor `ws2812` only) returns `{"leds":8,"chars":"AB"}`, where `chars` are the stored characters without the defaults. `GET /mappings?char=A` returns the definition in use as plain text, `GET /mappings?defaults=1` the default definitions of `A` to `Z`, one per line. All cover only the module that answers; modules further down the chain cannot be read.
 
 ### Motion
 
@@ -181,7 +209,7 @@ Durations are in seconds. The optional `|timestamp` anchors the playlist to wall
 | `SETUPFLAPS:<alphabet>` | string | Set the flap alphabet string. |
 | `MAXPOWER:<0–31>` | integer | Set motor power level. |
 | `MAXSPEED:<float>` | float | Set motor max speed. |
-| `TIMEZONE:<offsetSec>` | integer | Set timezone offset in seconds and persist to EEPROM. |
+| `TIMEZONE:<rule>` | POSIX TZ rule (max 63 chars) or seconds east of UTC | Set the local time shown by `%H %m %S`, e.g. `@:TIMEZONE:STD-1DST,M3.5.0/2,M10.5.0/3` for Berlin. Summer time switches by itself. Persisted; flash is written only when it changes. Send to `@`: every module expands the tokens of a direct `SHOWWORD` itself. Firmware up to 1.1.2 stores a number and ignores it. |
 | `WIFISETUP:<ESSID>%<PASSWORD>%<NONCE>%<ID>[%<MODE>]` | see below | Configure WiFi credentials. Fields delimited by `%`. Optional 5th field `MODE` = `cloud\|local`; missing leaves the discovery mode unchanged. |
 | `DISCOVERY:<CLOUD\|LOCAL>` | — | Set instant-discovery mode (persisted). Cloud announces immediately; local stops announcing. |
 | `PAIR:<code>` | string | Save pairing code and reboot. |

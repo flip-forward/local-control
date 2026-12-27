@@ -208,6 +208,7 @@ function selectDisplay(id) {
   restoreFirmwareState(id);
   restoreDeviceLogState(id);
   restoreLayout(id);
+  loadTimezone(id);
   speedSelect.value = '20';
   window.splitflap.sendCommand(id, '@', 'MAXSPEED', '20');
   textInput.focus();
@@ -232,7 +233,7 @@ function setFeedback(el, result, successMsg = 'Done.') {
 }
 
 function clearFeedback() {
-  [sendFeedback, playlistFeedback, displaycharFeedback, homingFeedback, homingConfirmFeedback, firmwareFeedback, deviceLogFeedback, debugFeedback].forEach((el) => {
+  [sendFeedback, playlistFeedback, displaycharFeedback, homingFeedback, homingConfirmFeedback, firmwareFeedback, deviceLogFeedback, debugFeedback, timezoneFeedback, ledFeedback].forEach((el) => {
     el.textContent = '';
     el.className = 'feedback';
   });
@@ -482,6 +483,63 @@ document.getElementById('reset-btn').addEventListener('click', async () => {
   setFeedback(actionsFeedback, result, 'Resetting…');
 });
 
+// ── Clock ─────────────────────────────────────────────────────
+
+const timezoneSelect   = document.getElementById('timezone-select');
+const timezoneStatus   = document.getElementById('timezone-status');
+const timezoneSaveBtn  = document.getElementById('timezone-save-btn');
+const timezoneFeedback = document.getElementById('timezone-feedback');
+
+const HERE = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+const timezoneKey = (id) => `timezone.${id}`;
+const zoneLabel = (zone) => zone.replace(/_/g, ' ');
+let timezoneState = null; // answer of getTimezone for the selected display, null while loading
+
+for (const zone of [...new Set(['UTC', HERE, ...Intl.supportedValuesOf('timeZone')])].sort()) {
+  timezoneSelect.appendChild(new Option(zoneLabel(zone), zone));
+}
+
+function renderTimezone() {
+  const zone = timezoneSelect.value;
+  const time = new Date().toLocaleTimeString('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit' });
+  const s = timezoneState;
+  let status;
+  if (!s) status = 'Reading the display…';
+  else if (!s.ok) status = `Could not read the display's time zone: ${s.error}`;
+  else if (!s.supported) status = 'This display always shows UTC. Update its firmware to 1.1.3 or newer to set a time zone.';
+  else if (!s.isSet) status = 'Nothing saved yet, so clocks show UTC.';
+  else if (!s.zone) status = 'The display is set to a different time zone.';
+  else status = s.zone === zone ? 'Saved on the display.' : `The display is set to ${zoneLabel(s.zone)}.`;
+  timezoneStatus.textContent = `It is ${time} in ${zoneLabel(zone)}. ${status}`;
+  timezoneSaveBtn.disabled = !s || (s.ok && !s.supported);
+}
+
+async function loadTimezone(id) {
+  const saved = localStorage.getItem(timezoneKey(id));
+  timezoneState = null;
+  timezoneSelect.value = HERE;
+  renderTimezone();
+  const result = await window.splitflap.getTimezone(id, [saved, HERE, 'UTC'].filter(Boolean));
+  if (id !== selectedId) return; // another display was picked meanwhile
+  timezoneState = result;
+  if (result.zone && timezoneSelect.value === HERE) timezoneSelect.value = result.zone;
+  renderTimezone();
+}
+
+timezoneSelect.addEventListener('change', renderTimezone);
+
+timezoneSaveBtn.addEventListener('click', async () => {
+  if (!selectedId) return;
+  const id = selectedId;
+  const zone = timezoneSelect.value;
+  const result = await window.splitflap.setTimezone(id, zone);
+  if (result.ok) localStorage.setItem(timezoneKey(id), zone);
+  if (id !== selectedId) return;
+  if (result.ok) timezoneState = { ok: true, supported: true, isSet: true, zone };
+  renderTimezone();
+  setFeedback(timezoneFeedback, result, `Time zone set to ${zoneLabel(zone)}.`);
+});
+
 // ── Debug logging ─────────────────────────────────────────────
 
 const debugFeedback = document.getElementById('debug-feedback');
@@ -497,6 +555,51 @@ async function setDebugMode(on) {
 
 document.getElementById('debug-on-btn').addEventListener('click', () => setDebugMode(true));
 document.getElementById('debug-off-btn').addEventListener('click', () => setDebugMode(false));
+
+// ── LED modules ───────────────────────────────────────────────
+// Format: DEFINEMAPPING in protocol.md
+
+const ledFeedback   = document.getElementById('led-feedback');
+const ledChar       = document.getElementById('led-char');
+const ledDefinition = document.getElementById('led-definition');
+
+const LED_PICTURE = '[0-9a-fA-F]{3}(?:x\\d+)?(?:,[0-9a-fA-F]{3}(?:x\\d+)?)*';
+const LED_DEFINITION = new RegExp(`^(?:\\d+[=~]${LED_PICTURE};)*(?:\\d+[=~])?${LED_PICTURE}!?$`);
+
+function ledDefinitionError(text) {
+  if (!LED_DEFINITION.test(text)) return 'This is not a valid animation. Example: 500=f00;500=00f';
+  if ([...text.matchAll(/(\d+)[=~]/g)].some((m) => Number(m[1]) > 3600000)) return 'A step can take at most 3600000 ms (1 hour).';
+  if ([...text.matchAll(/x(\d+)/g)].some((m) => m[1] < 1 || m[1] > 255)) return 'x takes 1 to 255.';
+  if (`${moduleSelect.value}:DEFINEMAPPING:A:${text}`.length > 255) return 'The animation is too long.';
+  return null;
+}
+
+async function sendLed(command, content, successMsg, error) {
+  if (!selectedId) return;
+  const result = error
+    ? { ok: false, error }
+    : await window.splitflap.sendCommand(selectedId, moduleSelect.value, command, content);
+  setFeedback(ledFeedback, result, successMsg);
+}
+
+const ledCharError = () => (/^[ -~]$/.test(ledChar.value) ? null : 'Enter one plain character, no accents or emoji.');
+
+document.getElementById('led-save-btn').addEventListener('click', () =>
+  sendLed('DEFINEMAPPING', `${ledChar.value}:${ledDefinition.value}`, `Sent the animation for "${ledChar.value}".`,
+    ledCharError() ?? ledDefinitionError(ledDefinition.value)));
+document.getElementById('led-show-btn').addEventListener('click', () =>
+  sendLed('DISPLAYCHAR', ledChar.value, `Sent "${ledChar.value}".`, ledCharError()));
+document.getElementById('led-delete-btn').addEventListener('click', () => {
+  const target = moduleSelect.value === '@' ? 'all modules' : `module ${moduleSelect.value}`;
+  const note = /^[A-Z]$/.test(ledChar.value) ? ' It returns to its default.' : '';
+  if (!ledCharError() && !confirm(`Delete the animation for "${ledChar.value}" on ${target}?${note}`)) return;
+  sendLed('DEFINEMAPPING', `${ledChar.value}:`, `Deleted the animation for "${ledChar.value}".`, ledCharError());
+});
+document.getElementById('led-count-btn').addEventListener('click', () => {
+  const count = Number(document.getElementById('led-count').value);
+  sendLed('LEDCOUNT', String(count), `LED count set to ${count}.`,
+    Number.isInteger(count) && count >= 1 && count <= 64 ? null : 'A module can have 1 to 64 LEDs.');
+});
 
 // ── Display character ─────────────────────────────────────────
 

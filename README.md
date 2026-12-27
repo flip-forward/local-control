@@ -11,6 +11,8 @@ Demo video
 - **Auto-discovery** — finds displays on your network via mDNS/Bonjour (`splitflap` service type), with manual add-by-IP as a fallback.
 - **Send text** — push a word or phrase straight to a display, optionally cycling through a list on a repeat interval.
 - **Module commands** — target individual flap modules to reboot, blink, display a single character, or run smart homing.
+- **Clock** — set the display's time zone for `%H`, `%m` and `%S` in texts, summer time included (firmware 1.1.3 or newer; older displays show UTC).
+- **LED modules** — define the animation each character plays on modules with an LED strip, and set the LED count.
 - **Smart homing** — a guided, step-by-step calibration flow for aligning a module's flaps.
 - **Firmware updates** — pick an official release from the published firmware list (shown with the display's installed version, newest first; downgrades ask for confirmation). The app downloads it, verifies size and MD5, and serves it to the modules from a built-in HTTP server on your machine. A local `.bin` file or a public URL can still be used as an override. Modules use their own stored WiFi credentials, so none need to be entered (displays on firmware older than 1.0.0 may still need WiFi setup re-run).
 - **Activity log** — a live log of every command sent and request received, for debugging.
