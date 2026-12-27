@@ -14,6 +14,7 @@ const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 const { parseManifest, listReleases, parseSemver } = require('./firmware-releases');
 const { isTimezone, posixTimezone } = require('./timezone');
+const { effectsForced, effectsShown, supportsEffects, isContentCommand } = require('./effects');
 const QRCode = require('qrcode');
 const { Bonjour } = require('bonjour-service');
 
@@ -417,16 +418,17 @@ ipcMain.handle('display:remove-manual', (_event, id) => {
 
 ipcMain.handle('displays:list', () => Array.from(displays.values()));
 
-ipcMain.handle('display:send', async (_event, { id, text }) => {
-  const display = displays.get(id);
-  if (!display) return { ok: false, error: 'Display not found' };
-  return postCommand(display, `@:SHOWWORD:${text}`);
-});
-
 ipcMain.handle('display:send-raw', async (_event, { id, command }) => {
   const display = displays.get(id);
   if (!display) return { ok: false, error: 'Display not found' };
+  if (isContentCommand(command) && !effectsShown()) return { ok: false, error: 'Effects are not available yet.' };
   return postCommand(display, command);
+});
+
+ipcMain.handle('display:offers-effects', async (_event, id) => {
+  const display = displays.get(id);
+  if (!display || !effectsShown()) return false;
+  return effectsForced() || supportsEffects((await getDisplayVersion(display)).version);
 });
 
 // Reads the clock rule from GET /settings. Firmware up to 1.1.2 has no "timezone" there and

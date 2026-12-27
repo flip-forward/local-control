@@ -304,6 +304,33 @@
     .input-hint { font-size: 0.75rem; color: var(--flip-muted); margin-top: 0.5rem; }
     .input-hint code { font-family: monospace; color: var(--flip-gray-100); }
 
+    /* ── Effects ── */
+    .effect-panel { max-width: 640px; margin-top: 0.875rem; font-size: 0.8rem; color: var(--flip-muted); }
+    #playlist-items .effect-panel { max-width: none; margin: -4px 0 0; padding: 0.75rem; border: 1px solid var(--flip-gray-600); border-top: none; }
+    .effect-panel [hidden] { display: none !important; }
+    .size-known .effect-size-hint { display: none; }
+    .effect-row { display: flex; align-items: center; gap: 0.625rem; flex-wrap: wrap; }
+    .effect-end { align-items: flex-end; }
+    .effect-field { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+    .effect-grow { flex: 1; max-width: 260px; }
+    .effect-label { font-size: 0.75rem; font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em; }
+    .effect-set { display: flex; flex-direction: column; gap: 0.75rem; margin-top: 0.75rem; }
+    .effect-panel input[type="range"] { flex: 1; accent-color: var(--flip-accent); }
+    .effect-panel summary { cursor: pointer; }
+    .effect-panel summary:hover { color: var(--flip-foreground); }
+    .effect-more { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0.75rem; align-items: end; margin: 0.75rem 0; }
+    .playlist-item-effect {
+      background: none;
+      border: 1px solid var(--flip-gray-500);
+      color: var(--flip-muted);
+      font-family: inherit;
+      font-size: 0.75rem;
+      padding: 0.2rem 0.5rem;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .playlist-item-effect:hover, .playlist-item-effect[aria-expanded="true"] { border-color: var(--flip-gray-200); color: var(--flip-foreground); }
+
     /* ── Module selector ── */
     .module-row {
       display: flex;
@@ -751,6 +778,7 @@
                 <option value="60">60</option>
               </select>
             </div>
+            <div class="effect-panel" id="text-effect" style="display:none"></div>
             <p class="input-hint"><code>%S</code> seconds &nbsp; <code>%m</code> minutes &nbsp; <code>%H</code> hours</p>
             <div class="feedback" id="send-feedback"></div>
           </div>
@@ -1003,6 +1031,9 @@
   <footer>
     <a id="footer-link">www.flipforward.de</a>
   </footer>
+  <script src="content.js"></script>
+  <script src="effect-panel.js"></script>
+  <script src="commands.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

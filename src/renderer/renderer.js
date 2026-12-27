@@ -35,7 +35,12 @@ const playlistSyncCheckbox  = document.getElementById('playlist-sync-checkbox');
 const playlistSendBtn       = document.getElementById('playlist-send-btn');
 const playlistFeedback      = document.getElementById('playlist-feedback');
 
+const textEffectEl = document.getElementById('text-effect');
+
 let playlistItems = [];
+let openEffectItem = null; // the item whose effect controls are open
+let textEffect = null;
+let effectsOffered = false; // for the selected display
 
 const layoutCols  = document.getElementById('layout-cols');
 const layoutRows  = document.getElementById('layout-rows');
@@ -209,6 +214,8 @@ function selectDisplay(id) {
   restoreDeviceLogState(id);
   restoreLayout(id);
   loadTimezone(id);
+  showEffects(false);
+  loadEffects(id);
   speedSelect.value = '20';
   window.splitflap.sendCommand(id, '@', 'MAXSPEED', '20');
   textInput.focus();
@@ -261,7 +268,6 @@ function updateHomingConfirmStep() {
 
 // ── Text layout (blank padding / magic align) ─────────────────
 
-const LINE_SIZE = 20;
 const layoutKey = (id) => `layout.${id}`;
 
 // Dimensions are remembered per display.
@@ -271,9 +277,11 @@ function restoreLayout(id) {
   layoutCols.value = saved.cols ?? '';
   layoutRows.value = saved.rows ?? '';
   layoutAlign.checked = saved.align ?? false;
+  updateSizeHint();
 }
 
 function saveLayout() {
+  updateSizeHint();
   if (!selectedId) return;
   localStorage.setItem(layoutKey(selectedId), JSON.stringify({
     cols: layoutCols.value, rows: layoutRows.value, align: layoutAlign.checked,
@@ -288,34 +296,11 @@ layoutAlign.addEventListener('change', () => {
   else if (!layoutRows.value) layoutRows.focus();
 });
 
-// Word-wrap and center text on a cols × rows grid, returned row by row.
-// Time tokens (%H, %m, %S) are as wide as the two digits they expand to.
-function centerText(text, cols, rows) {
-  const lines = [];
-  for (const word of text.split(/\s+/)) {
-    const last = lines.length - 1;
-    if (last >= 0 && lines[last].length + 1 + word.length <= cols) lines[last] += ` ${word}`;
-    else lines.push(word);
-  }
-  if (lines.length > rows || lines.some((l) => l.length > cols)) {
-    throw new Error(`"${text}" doesn't fit on ${cols} × ${rows}.`);
-  }
-  const top = Math.floor((rows - lines.length) / 2);
-  return ' '.repeat(top * cols) + lines
-    .map((l) => (' '.repeat(Math.floor((cols - l.length) / 2)) + l).padEnd(cols))
-    .join('');
-}
+// The number fields are empty or invalid until someone enters the size
+const layoutSize = () => ({ cols: Number(layoutCols.value), rows: Number(layoutRows.value), align: layoutAlign.checked });
 
-// Trailing blanks clear modules still showing a previous, longer text.
-function layoutText(text) {
-  if (!layoutAlign.checked) return text.padEnd(LINE_SIZE);
-  const cols = Number(layoutCols.value);
-  const rows = Number(layoutRows.value);
-  const valid = (n) => Number.isInteger(n) && n >= 1 && n <= LINE_SIZE;
-  if (!valid(cols) || !valid(rows)) {
-    throw new Error(`Enter the display size (columns × rows, 1–${LINE_SIZE} each) to use magic align.`);
-  }
-  return centerText(text, cols, rows).padEnd(Math.max(LINE_SIZE, cols * rows));
+function updateSizeHint() {
+  controlsEl.classList.toggle('size-known', moduleCount(layoutSize()) !== null);
 }
 
 // ── Send message ──────────────────────────────────────────────
@@ -325,22 +310,17 @@ sendBtn.addEventListener('click', async () => {
   const input = textInput.value.trim();
   if (!input) return;
 
-  let text;
+  let command;
   try {
-    text = layoutText(input);
+    const effect = effectsOffered ? textEffect : null;
+    command = textCommand(layoutText(input, layoutSize(), effect), intervalInput.value.trim(), effect);
   } catch (err) {
     setFeedback(sendFeedback, { ok: false, error: err.message });
     return;
   }
 
-  const interval = intervalInput.value.trim();
-  // Firmware format: SHOWPERIODIC:<intervalMs>:<message> (input is in seconds)
-  const command = interval ? `@:SHOWPERIODIC:${Math.round(Number(interval) * 1000)}:${text}` : null;
-
   sendBtn.disabled = true;
-  const result = command
-    ? await window.splitflap.sendRaw(selectedId, command)
-    : await window.splitflap.sendText(selectedId, text);
+  const result = await window.splitflap.sendRaw(selectedId, command);
   sendBtn.disabled = false;
   setFeedback(sendFeedback, result, 'Sent.');
 });
@@ -360,6 +340,63 @@ function setSendMode(mode) {
   sendModeTabPlaylist.classList.toggle('active', isPlaylist);
   textModeEl.style.display = isPlaylist ? 'none' : '';
   playlistModeEl.style.display = isPlaylist ? '' : 'none';
+}
+
+// ── Effects ───────────────────────────────────────────────────────
+
+// Rows are parts of one text here, so there is nothing to delay per row
+const EFFECT_ROWS = 1;
+
+// Part of the controls that None hides
+function addSizeHint(panel) {
+  const hint = document.createElement('p');
+  hint.className = 'effect-size-hint';
+  hint.textContent = `Effects are timed for ${LINE_SIZE} modules. If your display has a different number, enter the display size above.`;
+  panel.querySelector('[data-f=set]').appendChild(hint);
+}
+
+mountEffectPanel(textEffectEl, { rows: EFFECT_ROWS, onChange: (effect) => { textEffect = effect; } });
+addSizeHint(textEffectEl);
+
+function showEffects(offered) {
+  if (offered === effectsOffered) return;
+  effectsOffered = offered;
+  textEffectEl.style.display = offered ? '' : 'none';
+  renderPlaylistItems();
+}
+
+async function loadEffects(id) {
+  const offered = await window.splitflap.offersEffects(id);
+  if (id === selectedId) showEffects(offered); // another display may have been picked meanwhile
+}
+
+function addEffectControls(el, item) {
+  const button = document.createElement('button');
+  const label = () => { button.textContent = item.effect ? EFFECT_LABELS[item.effect.type] : 'No effect'; };
+  label();
+  button.className = 'playlist-item-effect';
+  button.title = 'Choose an effect';
+  button.setAttribute('aria-expanded', item === openEffectItem);
+  button.addEventListener('click', () => {
+    openEffectItem = item === openEffectItem ? null : item;
+    renderPlaylistItems();
+  });
+  el.querySelector('.playlist-item-duration').before(button);
+  if (item !== openEffectItem) return;
+
+  const panel = document.createElement('div');
+  panel.className = 'effect-panel';
+  mountEffectPanel(panel, {
+    rows: EFFECT_ROWS,
+    onChange: (effect) => { item.effect = effect; label(); },
+    onApplyToAll: () => {
+      playlistItems.forEach((other) => { other.effect = item.effect; });
+      renderPlaylistItems();
+      setFeedback(playlistFeedback, { ok: true }, 'Effect applied to all frames.');
+    },
+  })(item.effect);
+  addSizeHint(panel);
+  el.after(panel);
 }
 
 // ── Playlist builder ─────────────────────────────────────────────
@@ -386,6 +423,7 @@ function renderPlaylistItems() {
     el.querySelector('.move-down').addEventListener('click', () => movePlaylistItem(i, 1));
     el.querySelector('.remove').addEventListener('click', () => removePlaylistItem(i));
     playlistItemsEl.appendChild(el);
+    if (effectsOffered) addEffectControls(el, item);
   });
 }
 
@@ -420,7 +458,7 @@ function addPlaylistItem() {
     return;
   }
   const duration = Math.max(1, parseInt(playlistDurationInput.value, 10) || 5);
-  playlistItems.push({ word, duration });
+  playlistItems.push({ word, duration, effect: null });
   renderPlaylistItems();
   playlistWordInput.value = '';
   playlistWordInput.focus();
@@ -442,15 +480,16 @@ playlistSendBtn.addEventListener('click', async () => {
     return;
   }
 
-  let body;
+  let command;
   try {
-    body = playlistItems.map((item) => `${layoutText(item.word)}%${item.duration}`).join('%');
+    command = playlistCommand(playlistItems.map((item) => {
+      const effect = effectsOffered ? item.effect : null;
+      return { text: layoutText(item.word, layoutSize(), effect), duration: item.duration, effect };
+    }), playlistSyncCheckbox.checked ? Math.floor(Date.now() / 1000) : null);
   } catch (err) {
     setFeedback(playlistFeedback, { ok: false, error: err.message });
     return;
   }
-  const sync = playlistSyncCheckbox.checked ? `|${Math.floor(Date.now() / 1000)}` : '';
-  const command = `@:PLAYLIST:${body}${sync}`;
 
   playlistSendBtn.disabled = true;
   const result = await window.splitflap.sendRaw(selectedId, command);
@@ -1098,6 +1137,7 @@ window.splitflap.onFirmwareAck(({ index }) => {
 window.splitflap.onDisplayFound((display) => {
   displays.set(display.id, display);
   renderList();
+  if (display.id === selectedId) loadEffects(display.id);
 });
 
 window.splitflap.onDisplayLost((id) => {

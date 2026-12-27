@@ -2,10 +2,11 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('splitflap', {
   listDisplays: () => ipcRenderer.invoke('displays:list'),
-  sendText: (id, text) => ipcRenderer.invoke('display:send', { id, text }),
   sendRaw: (id, command) => ipcRenderer.invoke('display:send-raw', { id, command }),
   sendCommand: (id, module, command, content) =>
     ipcRenderer.invoke('module:command', { id, module, command, content }),
+
+  offersEffects: (id) => ipcRenderer.invoke('display:offers-effects', id),
 
   getTimezone: (id, candidates) => ipcRenderer.invoke('display:get-timezone', { id, candidates }),
   setTimezone: (id, zone) => ipcRenderer.invoke('display:set-timezone', { id, zone }),
