@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('splitflap', {
   listDisplays: () => ipcRenderer.invoke('displays:list'),
   sendRaw: (id, command) => ipcRenderer.invoke('display:send-raw', { id, command }),
+  sendBoard: (id, command) => ipcRenderer.invoke('display:send-board', { id, command }),
+  getFlaps: (id) => ipcRenderer.invoke('display:get-flaps', id),
   sendCommand: (id, module, command, content) =>
     ipcRenderer.invoke('module:command', { id, module, command, content }),
 

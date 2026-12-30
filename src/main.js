@@ -425,6 +425,31 @@ ipcMain.handle('display:send-raw', async (_event, { id, command }) => {
   return postCommand(display, command);
 });
 
+// Boards always offer effects, so unlike send-raw this one doesn't ask the flag
+ipcMain.handle('display:send-board', async (_event, { id, command }) => {
+  const display = displays.get(id);
+  if (!display) return { ok: false, error: 'Display not found' };
+  return postCommand(display, command);
+});
+
+// What is on a display's drums, from GET /settings. null if it can't be read.
+ipcMain.handle('display:get-flaps', async (_event, id) => {
+  const display = displays.get(id);
+  if (!display) return null;
+  try {
+    const ip = display.addresses?.[0] ?? display.host;
+    const res = await fetchWithTimeout(`http://${ip}/settings`, 5000);
+    if (!res.ok) return null;
+    const { alphabet, flavor } = await res.json();
+    return {
+      alphabet: typeof alphabet === 'string' && alphabet ? alphabet : null,
+      flavor: typeof flavor === 'string' && flavor ? flavor : (display.flavor ?? null),
+    };
+  } catch (_) {
+    return null;
+  }
+});
+
 ipcMain.handle('display:offers-effects', async (_event, id) => {
   const display = displays.get(id);
   if (!display || !effectsShown()) return false;

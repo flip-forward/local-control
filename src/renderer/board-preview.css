@@ -1,0 +1,4 @@
+/* The dots of the effect tiles, see effectTile() in board-preview.js */
+.fx-dots { display: grid; grid-template-columns: repeat(12, 4px); gap: 2px; }
+.fx-dots i { height: 4px; background: var(--flip-gray-100); border-radius: 1px; }
+[aria-checked='true'] > .fx-dots i { background: var(--flip-accent); }

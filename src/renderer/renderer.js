@@ -199,11 +199,13 @@ function renderList() {
   statusEl.textContent = displays.size === 0
     ? 'Scanning…'
     : `${displays.size} display${displays.size !== 1 ? 's' : ''} found`;
+  window.boardView?.displaysChanged();
 }
 
 function selectDisplay(id) {
   saveFirmwareState(selectedId);
   selectedId = id;
+  window.boardView?.hide();
   renderList();
   noSelectionEl.style.display = 'none';
   controlsEl.style.display = '';

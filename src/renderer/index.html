@@ -722,6 +722,8 @@
     .log-label { color: var(--flip-gray-100); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .log-status { white-space: nowrap; text-align: right; }
   </style>
+  <link rel="stylesheet" href="board-preview.css" />
+  <link rel="stylesheet" href="boards.css" />
 </head>
 <body>
   <header>
@@ -732,6 +734,11 @@
 
   <main>
     <aside id="display-list">
+      <div id="board-section">
+        <h2>Boards</h2>
+        <div id="board-list"></div>
+        <button id="board-new">+ New board</button>
+      </div>
       <h2>Displays</h2>
       <div id="empty-state">No displays found</div>
       <button id="add-display-toggle">+ Add manually</button>
@@ -743,7 +750,66 @@
     </aside>
 
     <section id="control-panel">
-      <p id="no-selection">Select a display to control it</p>
+      <p id="no-selection">Select a display or a board</p>
+
+      <div id="board-view" hidden>
+        <div class="board-head">
+          <h1 id="board-title"></h1>
+          <p id="board-size"></p>
+          <button class="btn-ghost" id="board-edit">Set up</button>
+        </div>
+
+        <div id="board-compose">
+          <div id="board-work">
+            <div id="board-messages">
+              <div id="board-message-list" role="listbox" aria-label="Messages"></div>
+              <button id="board-add-message">+ Add message</button>
+            </div>
+            <div id="board-editor">
+              <div id="board-textbox">
+                <textarea id="board-text" spellcheck="false" placeholder="What should the board say?" aria-label="Text of the message"></textarea>
+                <div class="board-tools">
+                  <span id="board-align" role="radiogroup" aria-label="Alignment">
+                    <button class="board-tool" role="radio" data-align="left" title="Align left" aria-label="Align left"><svg viewBox="0 0 16 12"><path d="M0 1h16M0 6h9M0 11h12"/></svg></button>
+                    <button class="board-tool" role="radio" data-align="center" title="Align centre" aria-label="Align centre"><svg viewBox="0 0 16 12"><path d="M0 1h16M3.5 6h9M2 11h12"/></svg></button>
+                    <button class="board-tool" role="radio" data-align="right" title="Align right" aria-label="Align right"><svg viewBox="0 0 16 12"><path d="M0 1h16M7 6h9M4 11h12"/></svg></button>
+                  </span>
+                  <i></i>
+                  <button class="board-tool" id="board-clock" title="Insert the time">+ Clock</button>
+                  <span id="board-why"></span>
+                  <span id="board-parts"></span>
+                  <label id="board-stay">Stays <select id="board-seconds"></select></label>
+                </div>
+              </div>
+              <div id="board-effects" role="radiogroup" aria-label="Effect">
+                <button id="board-all" title="Use this effect and time for all messages">Use for all messages</button>
+              </div>
+            </div>
+          </div>
+          <div id="board-surface"><div id="board-stage"><canvas id="board-canvas"></canvas><div id="board-tags"></div></div></div>
+          <div class="board-bar">
+            <div id="board-status" role="status"></div>
+            <button class="btn-ghost" id="board-play">▶ Preview</button>
+            <button class="btn-ghost" id="board-blank" title="Clears the real board. Your messages stay here.">Blank the board</button>
+            <button class="btn" id="board-send" title="Cmd/Ctrl + Enter">Send</button>
+          </div>
+        </div>
+
+        <div id="board-setup" hidden>
+          <div class="board-fields">
+            <label>Name <input id="board-name" type="text" maxlength="40" autocomplete="off" /></label>
+            <label>Characters per line <select id="board-cols"></select></label>
+          </div>
+          <p>Which display is which line? Order them from top to bottom.</p>
+          <div id="board-lines"></div>
+          <div class="board-row">
+            <button class="btn-ghost" id="board-add-line">+ Add line</button>
+            <button class="btn-ghost" id="board-identify">Show line numbers on the displays</button>
+            <button id="board-delete">Delete board</button>
+          </div>
+          <div id="board-setup-status" role="status"></div>
+        </div>
+      </div>
 
       <div id="display-controls" style="display:none">
 
@@ -1034,6 +1100,11 @@
   <script src="content.js"></script>
   <script src="effect-panel.js"></script>
   <script src="commands.js"></script>
+  <script src="board-commands.js"></script>
+  <script src="boards.js"></script>
+  <script src="vendor/flip-forward-display.js"></script>
+  <script src="board-preview.js"></script>
   <script src="renderer.js"></script>
+  <script src="board-view.js"></script>
 </body>
 </html>

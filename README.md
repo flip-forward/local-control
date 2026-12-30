@@ -10,6 +10,7 @@ Demo video
 
 - **Auto-discovery** — finds displays on your network via mDNS/Bonjour (`splitflap` service type), with manual add-by-IP as a fallback.
 - **Send text** — push a word or phrase straight to a display, optionally cycling through a list on a repeat interval.
+- **Boards** — treat several single-line displays as one multi-line display: write each message as one text, watch the app spread it over the lines in a flipping 3D preview, add more messages to make a playlist, pick an effect and send. The displays play it themselves, also when the app is closed (firmware 1.2.0).
 - **Module commands** — target individual flap modules to reboot, blink, display a single character, or run smart homing.
 - **Clock** — set the display's time zone for `%H`, `%m` and `%S` in texts, summer time included (firmware 1.1.3 or newer; older displays show UTC).
 - **LED modules** — define the animation each character plays on modules with an LED strip, and set the LED count.
@@ -33,6 +34,8 @@ make win     # or: npm run build:win
 ```
 
 Builds are emitted to `dist/` via [electron-builder](https://www.electron.build/).
+
+The 3D split-flap component of the board preview is bundled into `src/renderer/vendor/flip-forward-display.js`; after changing it, rebuild with `npm run build:preview`.
 
 ## Community
 

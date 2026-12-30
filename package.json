@@ -10,7 +10,8 @@
     "build:mac": "electron-builder --mac",
     "build:linux": "electron-builder --linux",
     "build:win": "electron-builder --win",
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "build:preview": "node scripts/build-board-preview.js"
   },
   "build": {
     "appId": "de.flipforward.control",
@@ -67,8 +68,11 @@
     "electron": "^42.0.1",
     "electron-builder": "^26.8.1",
     "electron-reload": "^2.0.0-alpha.1",
+    "esbuild": "^0.28.2",
+    "gsap": "^3.14.2",
     "playwright-core": "^1.60.0",
-    "sharp": "^0.34.5"
+    "sharp": "^0.34.5",
+    "three": "^0.182.0"
   },
   "dependencies": {
     "@fontsource/barlow": "^5.2.8",
